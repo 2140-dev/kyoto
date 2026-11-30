@@ -497,8 +497,10 @@ impl Node {
         self.peer_map
             .send_message(nonce, MainThreadMessage::WtxidRelay);
         self.peer_map.send_message(nonce, MainThreadMessage::Verack);
-        self.peer_map
-            .send_message(nonce, MainThreadMessage::SendHeaders);
+        if self.state != NodeState::Behind {
+            self.peer_map
+                .send_message(nonce, MainThreadMessage::SendHeaders);
+        }
         // Request peer addresses unless restricted to the whitelist only.
         if !self.peer_map.whitelist_only {
             crate::debug!("Requesting new addresses");
@@ -537,6 +539,8 @@ impl Node {
                 HeaderSyncEffect::Empty => {
                     if self.state == NodeState::Behind {
                         self.state = NodeState::HeadersSynced;
+                        self.peer_map
+                            .send_message(peer_id, MainThreadMessage::SendHeaders);
                     }
                 }
                 HeaderSyncEffect::Reorg(reorgs) => {
