@@ -1,7 +1,7 @@
 use std::{
     collections::{HashMap, HashSet},
     fmt::Debug,
-    net::{IpAddr, Ipv4Addr},
+    net::IpAddr,
     sync::Arc,
 };
 
@@ -35,7 +35,6 @@ use crate::{
 
 use super::{AddressBook, ConnectionType, MainThreadMessage, PeerThreadMessage};
 
-const LOCAL_HOST: IpAddr = IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1));
 // How many addresses are drawn from the address book before giving up on finding a new peer.
 const NEW_PEER_SELECT_ATTEMPTS: usize = 20;
 
@@ -368,7 +367,7 @@ impl PeerMap {
                 }
             };
             crate::debug!("Using a configured peer");
-            return Some(Record::new(addr, port, peer.known_services, &LOCAL_HOST));
+            return Some(Record::new_configured(addr, port, peer.known_services));
         }
         if self.whitelist_only {
             return None;
@@ -391,16 +390,10 @@ impl PeerMap {
                 })
                 .collect::<Vec<AddrV2>>();
             crate::debug!(format!("Adding {} sourced from DNS", new_peers.len()));
-            let addr_iter = new_peers
-                .into_iter()
-                .map(|ip| bitcoin::p2p::address::AddrV2Message {
-                    time: 0,
-                    services: ServiceFlags::NONE,
-                    addr: ip,
-                    port: default_port_from_network(&self.network),
-                });
-            let source = AddrV2::Ipv4(Ipv4Addr::new(1, 1, 1, 1));
-            db_lock.add_gossiped(addr_iter, &source);
+            db_lock.add_from_dns(
+                new_peers.into_iter(),
+                default_port_from_network(&self.network),
+            );
         }
         // Select a peer to which we're not yet connected
         for _ in 0..NEW_PEER_SELECT_ATTEMPTS {

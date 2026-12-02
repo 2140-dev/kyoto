@@ -28,13 +28,12 @@ pub struct Record {
 }
 
 impl Record {
-    /// Construct a new record from a gossip message.
-    pub fn new(addr: AddrV2, port: u16, services: ServiceFlags, source: &IpAddr) -> Self {
-        let source = source.source_id();
+    /// Construct a new record for a peer configured by the user.
+    pub fn new_configured(addr: AddrV2, port: u16, services: ServiceFlags) -> Self {
         Self {
             addr,
             port,
-            source,
+            source: SourceId::Configured,
             services,
             failed_attempts: 0,
             last_attempt: None,
@@ -63,6 +62,18 @@ impl Record {
         }
     }
 
+    /// Construct a new record from a DNS seed response.
+    pub fn new_from_dns(addr: AddrV2, port: u16) -> Self {
+        Self {
+            addr,
+            port,
+            source: SourceId::Dns,
+            services: ServiceFlags::NONE,
+            failed_attempts: 0,
+            last_attempt: None,
+        }
+    }
+
     fn destination_id(&self, keys: &RandomState) -> DestinationId {
         self.addr.destination_id(keys)
     }
@@ -84,6 +95,11 @@ impl Record {
     /// Update the most recent service flag information.
     pub fn update_service_flags(&mut self, flags: ServiceFlags) {
         self.services = flags;
+    }
+
+    /// Whether the user configured this peer.
+    pub(crate) fn is_configured(&self) -> bool {
+        self.source == SourceId::Configured
     }
 }
 
@@ -270,6 +286,8 @@ enum SourceId {
     Ipv4([u8; 2]),
     Ipv6([u8; 4]),
     Mixnet,
+    Dns,
+    Configured,
 }
 
 trait SourceIdExt {
@@ -358,7 +376,7 @@ impl DestinationIdExt for AddrV2 {
 mod tests {
     use std::{
         hash::{DefaultHasher, Hash, Hasher},
-        net::{IpAddr, Ipv4Addr},
+        net::Ipv4Addr,
         time::SystemTime,
     };
 
@@ -382,7 +400,7 @@ mod tests {
         let dest = Ipv4Addr::new(ip[0], ip[1], ip[2], ip[3]);
         let source = Ipv4Addr::new(ip[4], ip[5], ip[6], ip[7]);
         let addr_v2 = AddrV2::Ipv4(dest);
-        Record::new(addr_v2, 8333, ServiceFlags::NETWORK, &IpAddr::V4(source))
+        Record::new_from_addrv2_source(addr_v2, 8333, ServiceFlags::NETWORK, &AddrV2::Ipv4(source))
     }
 
     #[test]
@@ -390,7 +408,7 @@ mod tests {
         let mut table = Table::<BUCKETS, SLOTS, RANGE>::new();
         assert!(table.is_empty());
         assert!(table.select().is_none());
-        let record = Record::new(DUMB, 8333, ServiceFlags::NONE, &IpAddr::V4(LOCAL_HOST));
+        let record = Record::new_from_addrv2_source(DUMB, 8333, ServiceFlags::NONE, &DUMB);
         table.add(&record);
         assert!(!table.is_empty());
         // We should always be able to find this peer in exhaustive search.
