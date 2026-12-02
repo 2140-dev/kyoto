@@ -167,7 +167,11 @@ impl Peer {
                     .send_warning(Warning::ConnectionFailed(ConnectionFailure::TimedOut));
                 return Ok(());
             }
-            if Instant::now().duration_since(start_time) > self.timeout_config.max_connection_time {
+            // Connections to configured peers are kept indefinitely.
+            if !self.source.is_configured()
+                && Instant::now().duration_since(start_time)
+                    > self.timeout_config.max_connection_time
+            {
                 crate::debug!(format!(
                     "The connection to peer {} has been maintained for over {} seconds, finding a new peer",
                     self.nonce, self.timeout_config.max_connection_time.as_secs(),

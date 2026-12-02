@@ -553,6 +553,13 @@ impl AddressBook {
         }
     }
 
+    pub(crate) fn add_from_dns(&mut self, addrs: impl Iterator<Item = AddrV2>, port: u16) {
+        for addr in addrs {
+            let record = Record::new_from_dns(addr, port);
+            self.new.add(&record);
+        }
+    }
+
     pub(crate) fn is_empty(&self) -> bool {
         self.new.is_empty() && self.tried.is_empty()
     }
