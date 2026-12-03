@@ -39,7 +39,10 @@
 #![warn(missing_docs)]
 pub mod chain;
 
-use crate::network::{ConnectionType, PeerTimeoutConfig};
+use crate::{
+    chain::BlockHeaderChanges,
+    network::{ConnectionType, PeerTimeoutConfig},
+};
 
 mod network;
 
@@ -651,6 +654,51 @@ impl GossipMonitorRequestBuilder {
             scripts: self.scripts,
             txins: self.txins,
         }
+    }
+}
+
+trait EstimateMemoryExt {
+    fn estimate_size(&self) -> usize;
+}
+
+impl EstimateMemoryExt for SyncUpdate {
+    fn estimate_size(&self) -> usize {
+        std::mem::size_of::<Self>()
+            + self.recent_history().len()
+                * (std::mem::size_of::<u32>() + std::mem::size_of::<Header>())
+    }
+}
+
+impl EstimateMemoryExt for BlockHeaderChanges {
+    fn estimate_size(&self) -> usize {
+        let heap = match self {
+            BlockHeaderChanges::Connected(_) | BlockHeaderChanges::ForkAdded(_) => 0,
+            BlockHeaderChanges::Reorganized {
+                accepted,
+                reorganized,
+            } => {
+                (accepted.capacity() + reorganized.capacity())
+                    * std::mem::size_of::<chain::IndexedHeader>()
+            }
+        };
+        std::mem::size_of::<Self>() + heap
+    }
+}
+
+impl EstimateMemoryExt for Event {
+    fn estimate_size(&self) -> usize {
+        let heap = match self {
+            Event::ChainUpdate(changes) => changes
+                .estimate_size()
+                .saturating_sub(std::mem::size_of::<BlockHeaderChanges>()),
+            Event::FiltersSynced(update) => update
+                .estimate_size()
+                .saturating_sub(std::mem::size_of::<SyncUpdate>()),
+            Event::IndexedFilter(filter) => filter
+                .estimate_size()
+                .saturating_sub(std::mem::size_of::<IndexedFilter>()),
+        };
+        std::mem::size_of::<Self>() + heap
     }
 }
 
