@@ -14,7 +14,8 @@ use crate::chain::block_subsidy;
 use crate::chain::IndexedHeader;
 use crate::messages::ClientRequest;
 use crate::{
-    BlockType, Checkpoint, Event, GossipMonitorRequest, Info, Package, TrustedPeer, Warning,
+    BlockType, Checkpoint, EstimateMemoryExt, Event, GossipMonitorRequest, Info, Package,
+    TrustedPeer, Warning,
 };
 
 use super::{error::ClientError, messages::ClientMessage};
@@ -53,7 +54,7 @@ impl Client {
 #[derive(Debug)]
 pub struct EventReceiver {
     rx: mpsc::UnboundedReceiver<Event>,
-    pending_events: Arc<AtomicUsize>,
+    pending_event_bytes: Arc<AtomicUsize>,
 }
 
 // This wrapper class tells us when a client has removed an event from the channel. Filters can be
@@ -61,16 +62,20 @@ pub struct EventReceiver {
 impl EventReceiver {
     pub(crate) fn new(
         rx: mpsc::UnboundedReceiver<Event>,
-        pending_events: Arc<AtomicUsize>,
+        pending_event_bytes: Arc<AtomicUsize>,
     ) -> Self {
-        Self { rx, pending_events }
+        Self {
+            rx,
+            pending_event_bytes,
+        }
     }
 
     /// Receive the next event, or `None` if the node has stopped. This method is cancel safe.
     pub async fn recv(&mut self) -> Option<Event> {
         let event = self.rx.recv().await;
-        if event.is_some() {
-            self.pending_events.fetch_sub(1, Ordering::Relaxed);
+        if let Some(event) = &event {
+            self.pending_event_bytes
+                .fetch_sub(event.estimate_size(), Ordering::Relaxed);
         }
         event
     }
@@ -78,15 +83,17 @@ impl EventReceiver {
     /// Try to receive the next event without waiting.
     pub fn try_recv(&mut self) -> Result<Event, TryRecvError> {
         let event = self.rx.try_recv()?;
-        self.pending_events.fetch_sub(1, Ordering::Relaxed);
+        self.pending_event_bytes
+            .fetch_sub(event.estimate_size(), Ordering::Relaxed);
         Ok(event)
     }
 
     /// Poll to receive the next event, or `None` if the node has stopped.
     pub fn poll_recv(&mut self, cx: &mut Context<'_>) -> Poll<Option<Event>> {
         let poll = self.rx.poll_recv(cx);
-        if let Poll::Ready(Some(_)) = poll {
-            self.pending_events.fetch_sub(1, Ordering::Relaxed);
+        if let Poll::Ready(Some(event)) = &poll {
+            self.pending_event_bytes
+                .fetch_sub(event.estimate_size(), Ordering::Relaxed);
         }
         poll
     }

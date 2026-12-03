@@ -91,7 +91,7 @@ impl Node {
         let (ctx, crx) = mpsc::unbounded_channel::<ClientMessage>();
         // A structured way to talk to the client
         let dialog = Arc::new(Dialog::new(info_tx, warn_tx, event_tx));
-        let event_rx = EventReceiver::new(event_rx, Arc::clone(&dialog.pending_events));
+        let event_rx = EventReceiver::new(event_rx, Arc::clone(&dialog.pending_event_bytes));
         let client = Client::new(info_rx, warn_rx, event_rx, ctx);
         // We always assume we are behind
         let state = NodeState::Behind;

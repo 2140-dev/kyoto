@@ -98,6 +98,8 @@ pub use bitcoin::{
 
 pub extern crate tokio;
 
+const FILTER_TYPICAL_SIZE: usize = 24 * 1024;
+
 /// A Bitcoin [`Block`] with associated height.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IndexedBlock {
@@ -452,13 +454,13 @@ struct Dialog {
     info_tx: Sender<Info>,
     warn_tx: Sender<Warning>,
     event_tx: UnboundedSender<Event>,
-    pending_events: Arc<AtomicUsize>,
+    pending_event_bytes: Arc<AtomicUsize>,
 }
 
 impl Dialog {
-    // An upper bound on the amount of pending events. Limited systems may not have sufficient
-    // memory to hold pending filters in the channel.
-    const MAX_PENDING_EVENTS: usize = 10_000;
+    // An upper bound on the estimated memory of pending events. Limited systems may not have
+    // sufficient memory to hold pending filters in the channel.
+    const MAX_PENDING_EVENT_BYTES: usize = 128 * 1024 * 1024;
 
     fn new(
         info_tx: Sender<Info>,
@@ -469,7 +471,7 @@ impl Dialog {
             info_tx,
             warn_tx,
             event_tx,
-            pending_events: Arc::new(AtomicUsize::new(0)),
+            pending_event_bytes: Arc::new(AtomicUsize::new(0)),
         }
     }
 
@@ -482,7 +484,8 @@ impl Dialog {
     }
 
     fn send_event(&self, message: Event) {
-        self.pending_events.fetch_add(1, Ordering::Relaxed);
+        self.pending_event_bytes
+            .fetch_add(message.estimate_size(), Ordering::Relaxed);
         let _ = self.event_tx.send(message);
     }
 
@@ -492,8 +495,9 @@ impl Dialog {
     // case of header chain changes, which are important to process and do not consume high amounts
     // of memory.
     fn can_fit_filter_batch(&self) -> bool {
-        self.pending_events.load(Ordering::Relaxed) + (chain::chain::FILTER_BATCH_SIZE as usize)
-            < Self::MAX_PENDING_EVENTS
+        self.pending_event_bytes.load(Ordering::Relaxed)
+            + (chain::chain::FILTER_BATCH_SIZE as usize) * FILTER_TYPICAL_SIZE
+            < Self::MAX_PENDING_EVENT_BYTES
     }
 }
 
