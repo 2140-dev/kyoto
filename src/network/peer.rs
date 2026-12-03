@@ -571,7 +571,7 @@ mod tests {
             RelayPolicy::BlocksOnly,
             to_node,
             from_node,
-            Arc::new(Dialog::new(info_tx, warn_tx, event_tx)),
+            Arc::new(Dialog::new(info_tx, warn_tx, event_tx, usize::MAX)),
             Arc::new(Mutex::new(AddressBook::new())),
             PeerTimeoutConfig::default(),
             tx_queue,
@@ -669,7 +669,7 @@ mod tests {
         let (info_tx, _info_rx) = mpsc::channel(32);
         let (warn_tx, _warn_rx) = mpsc::channel(8);
         let (event_tx, _event_rx) = mpsc::unbounded_channel();
-        let dialog = Arc::new(Dialog::new(info_tx, warn_tx, event_tx));
+        let dialog = Arc::new(Dialog::new(info_tx, warn_tx, event_tx, usize::MAX));
         let mut chain = Chain::new(
             network,
             ChainState::Snapshot(vec![]),

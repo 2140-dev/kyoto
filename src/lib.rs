@@ -98,6 +98,7 @@ pub use bitcoin::{
 
 pub extern crate tokio;
 
+const MIN_EVENT_QUEUE_SIZE: usize = 128 * 1024 * 1024;
 const FILTER_TYPICAL_SIZE: usize = 24 * 1024;
 
 /// A Bitcoin [`Block`] with associated height.
@@ -400,6 +401,7 @@ struct Config {
     filter_type: FilterType,
     block_type: BlockType,
     headers_only_sync: bool,
+    max_event_queue_size: usize,
 }
 
 impl Default for Config {
@@ -414,6 +416,7 @@ impl Default for Config {
             filter_type: FilterType::default(),
             block_type: BlockType::default(),
             headers_only_sync: Default::default(),
+            max_event_queue_size: MIN_EVENT_QUEUE_SIZE,
         }
     }
 }
@@ -455,23 +458,22 @@ struct Dialog {
     warn_tx: Sender<Warning>,
     event_tx: UnboundedSender<Event>,
     pending_event_bytes: Arc<AtomicUsize>,
+    max_event_queue_size: usize,
 }
 
 impl Dialog {
-    // An upper bound on the estimated memory of pending events. Limited systems may not have
-    // sufficient memory to hold pending filters in the channel.
-    const MAX_PENDING_EVENT_BYTES: usize = 128 * 1024 * 1024;
-
     fn new(
         info_tx: Sender<Info>,
         warn_tx: Sender<Warning>,
         event_tx: UnboundedSender<Event>,
+        max_event_queue_size: usize,
     ) -> Self {
         Self {
             info_tx,
             warn_tx,
             event_tx,
             pending_event_bytes: Arc::new(AtomicUsize::new(0)),
+            max_event_queue_size,
         }
     }
 
@@ -497,7 +499,7 @@ impl Dialog {
     fn can_fit_filter_batch(&self) -> bool {
         self.pending_event_bytes.load(Ordering::Relaxed)
             + (chain::chain::FILTER_BATCH_SIZE as usize) * FILTER_TYPICAL_SIZE
-            < Self::MAX_PENDING_EVENT_BYTES
+            < self.max_event_queue_size
     }
 }
 

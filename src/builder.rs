@@ -5,7 +5,7 @@ use bitcoin::Network;
 use super::{client::Client, node::Node};
 use crate::chain::ChainState;
 use crate::network::ConnectionType;
-use crate::{BlockType, Config, FilterType};
+use crate::{BlockType, Config, FilterType, MIN_EVENT_QUEUE_SIZE};
 use crate::{Socks5Proxy, TrustedPeer};
 
 const MIN_PEERS: u8 = 1;
@@ -153,6 +153,16 @@ impl Builder {
     /// Request witness data when requesting blocks.
     pub fn fetch_witness_data(mut self) -> Self {
         self.config.block_type = BlockType::Witness;
+        self
+    }
+
+    /// Set the maximum estimated memory, in bytes, of events waiting to be received by the
+    /// [`EventReceiver`](crate::EventReceiver). Filter downloads pause while this limit is
+    /// exceeded and resume as events are consumed.
+    ///
+    /// The size will be clamped to a minimum of 128 MiB.
+    pub fn maximum_event_queue_size(mut self, bytes: usize) -> Self {
+        self.config.max_event_queue_size = bytes.max(MIN_EVENT_QUEUE_SIZE);
         self
     }
 
