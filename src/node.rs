@@ -236,10 +236,17 @@ impl Node {
                             },
                             ClientMessage::GetBlock(request) => {
                                 let (block_hash, _) = request.data();
-                                let height_opt = self.chain.header_chain.height_of_hash(block_hash);
-                                if height_opt.is_none() {
+                                let header_chain = &self.chain.header_chain;
+                                let rejection = if header_chain.height_of_hash(block_hash).is_none() {
+                                    Some(FetchBlockError::UnknownHash)
+                                } else if header_chain.height_of_hash_canonical_only(block_hash).is_none() {
+                                    Some(FetchBlockError::Reorged(block_hash))
+                                } else {
+                                    None
+                                };
+                                if let Some(err) = rejection {
                                     let (_, oneshot) = request.into_values();
-                                    let err_reponse = oneshot.send(Err(FetchBlockError::UnknownHash));
+                                    let err_reponse = oneshot.send(Err(err));
                                     if err_reponse.is_err() {
                                         self.dialog.send_warning(Warning::ChannelDropped);
                                     }
