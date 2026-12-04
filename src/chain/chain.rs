@@ -345,7 +345,7 @@ impl Chain {
             .last_filter_request
             .as_mut()
             .ok_or(CFilterSyncError::UnrequestedStophash)?;
-        if height.ne(&request.next_height) {
+        if height.ne(&request.next_height) || height > request.stop_height {
             if height > request.next_height && height <= request.stop_height {
                 return Err(CFilterSyncError::OutOfOrderFilter);
             }
