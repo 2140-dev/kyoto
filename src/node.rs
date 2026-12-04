@@ -83,6 +83,7 @@ impl Node {
             filter_type,
             block_type,
             headers_only_sync,
+            max_event_queue_size,
         } = config;
         // Set up a communication channel between the node and client
         let (info_tx, info_rx) = mpsc::channel::<Info>(32);
@@ -90,8 +91,13 @@ impl Node {
         let (event_tx, event_rx) = mpsc::unbounded_channel::<Event>();
         let (ctx, crx) = mpsc::unbounded_channel::<ClientMessage>();
         // A structured way to talk to the client
-        let dialog = Arc::new(Dialog::new(info_tx, warn_tx, event_tx));
-        let event_rx = EventReceiver::new(event_rx, Arc::clone(&dialog.pending_events));
+        let dialog = Arc::new(Dialog::new(
+            info_tx,
+            warn_tx,
+            event_tx,
+            max_event_queue_size,
+        ));
+        let event_rx = EventReceiver::new(event_rx, Arc::clone(&dialog.pending_event_bytes));
         let client = Client::new(info_rx, warn_rx, event_rx, ctx);
         // We always assume we are behind
         let state = NodeState::Behind;

@@ -447,7 +447,7 @@ mod tests {
         Chain::new(
             bitcoin::Network::Regtest,
             ChainState::Checkpoint(anchor),
-            Arc::new(Dialog::new(info_tx, warn_tx, event_tx)),
+            Arc::new(Dialog::new(info_tx, warn_tx, event_tx, usize::MAX)),
             peers,
             FilterType::Basic,
         )
@@ -686,7 +686,7 @@ mod tests {
         let (info_tx, _) = tokio::sync::mpsc::channel::<Info>(1);
         let (warn_tx, _) = tokio::sync::mpsc::channel::<Warning>(1);
         let (event_tx, mut events) = tokio::sync::mpsc::unbounded_channel::<Event>();
-        chain.dialog = Arc::new(Dialog::new(info_tx, warn_tx, event_tx));
+        chain.dialog = Arc::new(Dialog::new(info_tx, warn_tx, event_tx, usize::MAX));
 
         let stale = scenario.stale_chain.first().unwrap();
         let stale_hash = stale.header.0.block_hash();

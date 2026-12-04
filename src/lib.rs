@@ -39,7 +39,10 @@
 #![warn(missing_docs)]
 pub mod chain;
 
-use crate::network::{ConnectionType, PeerTimeoutConfig};
+use crate::{
+    chain::BlockHeaderChanges,
+    network::{ConnectionType, PeerTimeoutConfig},
+};
 
 mod network;
 
@@ -94,6 +97,9 @@ pub use bitcoin::{
 };
 
 pub extern crate tokio;
+
+const MIN_EVENT_QUEUE_SIZE: usize = 128 * 1024 * 1024;
+const FILTER_TYPICAL_SIZE: usize = 24 * 1024;
 
 /// A Bitcoin [`Block`] with associated height.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -395,6 +401,7 @@ struct Config {
     filter_type: FilterType,
     block_type: BlockType,
     headers_only_sync: bool,
+    max_event_queue_size: usize,
 }
 
 impl Default for Config {
@@ -409,6 +416,7 @@ impl Default for Config {
             filter_type: FilterType::default(),
             block_type: BlockType::default(),
             headers_only_sync: Default::default(),
+            max_event_queue_size: MIN_EVENT_QUEUE_SIZE,
         }
     }
 }
@@ -449,24 +457,23 @@ struct Dialog {
     info_tx: Sender<Info>,
     warn_tx: Sender<Warning>,
     event_tx: UnboundedSender<Event>,
-    pending_events: Arc<AtomicUsize>,
+    pending_event_bytes: Arc<AtomicUsize>,
+    max_event_queue_size: usize,
 }
 
 impl Dialog {
-    // An upper bound on the amount of pending events. Limited systems may not have sufficient
-    // memory to hold pending filters in the channel.
-    const MAX_PENDING_EVENTS: usize = 10_000;
-
     fn new(
         info_tx: Sender<Info>,
         warn_tx: Sender<Warning>,
         event_tx: UnboundedSender<Event>,
+        max_event_queue_size: usize,
     ) -> Self {
         Self {
             info_tx,
             warn_tx,
             event_tx,
-            pending_events: Arc::new(AtomicUsize::new(0)),
+            pending_event_bytes: Arc::new(AtomicUsize::new(0)),
+            max_event_queue_size,
         }
     }
 
@@ -479,7 +486,8 @@ impl Dialog {
     }
 
     fn send_event(&self, message: Event) {
-        self.pending_events.fetch_add(1, Ordering::Relaxed);
+        self.pending_event_bytes
+            .fetch_add(message.estimate_size(), Ordering::Relaxed);
         let _ = self.event_tx.send(message);
     }
 
@@ -489,8 +497,9 @@ impl Dialog {
     // case of header chain changes, which are important to process and do not consume high amounts
     // of memory.
     fn can_fit_filter_batch(&self) -> bool {
-        self.pending_events.load(Ordering::Relaxed) + (chain::chain::FILTER_BATCH_SIZE as usize)
-            < Self::MAX_PENDING_EVENTS
+        self.pending_event_bytes.load(Ordering::Relaxed)
+            + (chain::chain::FILTER_BATCH_SIZE as usize) * FILTER_TYPICAL_SIZE
+            < self.max_event_queue_size
     }
 }
 
@@ -651,6 +660,51 @@ impl GossipMonitorRequestBuilder {
             scripts: self.scripts,
             txins: self.txins,
         }
+    }
+}
+
+trait EstimateMemoryExt {
+    fn estimate_size(&self) -> usize;
+}
+
+impl EstimateMemoryExt for SyncUpdate {
+    fn estimate_size(&self) -> usize {
+        std::mem::size_of::<Self>()
+            + self.recent_history().len()
+                * (std::mem::size_of::<u32>() + std::mem::size_of::<Header>())
+    }
+}
+
+impl EstimateMemoryExt for BlockHeaderChanges {
+    fn estimate_size(&self) -> usize {
+        let heap = match self {
+            BlockHeaderChanges::Connected(_) | BlockHeaderChanges::ForkAdded(_) => 0,
+            BlockHeaderChanges::Reorganized {
+                accepted,
+                reorganized,
+            } => {
+                (accepted.capacity() + reorganized.capacity())
+                    * std::mem::size_of::<chain::IndexedHeader>()
+            }
+        };
+        std::mem::size_of::<Self>() + heap
+    }
+}
+
+impl EstimateMemoryExt for Event {
+    fn estimate_size(&self) -> usize {
+        let heap = match self {
+            Event::ChainUpdate(changes) => changes
+                .estimate_size()
+                .saturating_sub(std::mem::size_of::<BlockHeaderChanges>()),
+            Event::FiltersSynced(update) => update
+                .estimate_size()
+                .saturating_sub(std::mem::size_of::<SyncUpdate>()),
+            Event::IndexedFilter(filter) => filter
+                .estimate_size()
+                .saturating_sub(std::mem::size_of::<IndexedFilter>()),
+        };
+        std::mem::size_of::<Self>() + heap
     }
 }
 

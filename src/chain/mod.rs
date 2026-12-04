@@ -266,6 +266,12 @@ impl Filter {
     }
 }
 
+impl crate::EstimateMemoryExt for crate::IndexedFilter {
+    fn estimate_size(&self) -> usize {
+        std::mem::size_of::<Self>() + self.filter.block_filter.content.capacity()
+    }
+}
+
 // Attributes of a height in the Bitcoin blockchain.
 trait HeightExt: Clone + Copy + std::hash::Hash + PartialEq + Eq + PartialOrd + Ord {
     fn increment(&self) -> Self;
