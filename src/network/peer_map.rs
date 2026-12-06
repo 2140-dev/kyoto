@@ -69,6 +69,7 @@ pub(crate) struct ManagedPeer {
 #[derive(Debug)]
 struct GossipPeer {
     id: PeerId,
+    record: Record,
     ptx: Sender<MainThreadMessage>,
     handle: JoinHandle<Result<(), PeerError>>,
 }
@@ -168,13 +169,25 @@ impl PeerMap {
                     monitor: Arc::clone(&monitor),
                     active_peer: None,
                 };
-                let (id, ManagedPeer { ptx, handle, .. }) =
-                    self.spawn_peer(loaded_peer, relay_policy).await?;
+                let (
+                    id,
+                    ManagedPeer {
+                        record,
+                        ptx,
+                        handle,
+                        ..
+                    },
+                ) = self.spawn_peer(loaded_peer, relay_policy).await?;
                 // The connection loop is live. If it fails, it will be overridden by this function
                 // again.
                 self.gossip = GossipSubscriptionStatus::Subscribed {
                     monitor,
-                    active_peer: Some(GossipPeer { id, ptx, handle }),
+                    active_peer: Some(GossipPeer {
+                        id,
+                        record,
+                        ptx,
+                        handle,
+                    }),
                 };
                 Ok(())
             }
@@ -407,18 +420,31 @@ impl PeerMap {
     }
 
     // We tried this peer and successfully connected.
-    pub async fn tried(&mut self, nonce: PeerId) {
+    fn record(&self, nonce: PeerId) -> Option<&Record> {
         if let Some(peer) = self.map.get(&nonce) {
+            return Some(&peer.record);
+        }
+        match &self.gossip {
+            GossipSubscriptionStatus::Subscribed {
+                monitor: _,
+                active_peer: Some(peer),
+            } if peer.id == nonce => Some(&peer.record),
+            _ => None,
+        }
+    }
+
+    pub async fn tried(&mut self, nonce: PeerId) {
+        if let Some(record) = self.record(nonce) {
             let mut db = self.db.lock().await;
-            db.tried(&peer.record);
+            db.tried(record);
         }
     }
 
     // This peer misbehaved in some way.
     pub async fn ban(&mut self, nonce: PeerId) {
-        if let Some(peer) = self.map.get(&nonce) {
+        if let Some(record) = self.record(nonce) {
             let mut db = self.db.lock().await;
-            db.ban(&peer.record);
+            db.ban(record);
         }
     }
 
