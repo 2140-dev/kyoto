@@ -64,8 +64,12 @@ impl From<Checkpoint> for Tip {
 
 impl From<IndexedHeader> for Tip {
     fn from(value: IndexedHeader) -> Self {
-        let hash = value.block_hash();
-        Tip::from_checkpoint(value.height, hash)
+        Self {
+            hash: value.block_hash(),
+            height: value.height,
+            next_work_required: Some(value.header.bits),
+            acc_work: Work::zero(),
+        }
     }
 }
 
