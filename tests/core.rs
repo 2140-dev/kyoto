@@ -1,6 +1,5 @@
 use std::{
     net::{IpAddr, SocketAddrV4},
-    path::PathBuf,
     time::Duration,
 };
 
@@ -41,8 +40,6 @@ fn start_bitcoind(with_v2_transport: bool) -> anyhow::Result<(bitcoind::BitcoinD
     conf.args.push("--rest=1");
     conf.args.push("--server=1");
     conf.args.push("--listen=1");
-    let tempdir = tempfile::TempDir::new()?;
-    conf.tmpdir = Some(tempdir.path().to_owned());
     if with_v2_transport {
         conf.args.push("--v2transport=1")
     } else {
@@ -53,11 +50,7 @@ fn start_bitcoind(with_v2_transport: bool) -> anyhow::Result<(bitcoind::BitcoinD
     Ok((bitcoind, socket_addr))
 }
 
-fn new_node(
-    socket_addr: SocketAddrV4,
-    _tempdir_path: PathBuf,
-    chain_state: ChainState,
-) -> (Node, Client) {
+fn new_node(socket_addr: SocketAddrV4, chain_state: ChainState) -> (Node, Client) {
     let host = (IpAddr::V4(*socket_addr.ip()), socket_addr.port());
     let mut trusted: TrustedPeer = host.into();
     trusted.set_services(ServiceFlags::P2P_V2);
@@ -127,14 +120,12 @@ async fn live_reorg() {
     setup_debug_output();
     let (bitcoind, socket_addr) = start_bitcoind(true).unwrap();
     let rpc = &bitcoind.client;
-    let tempdir = tempfile::TempDir::new().unwrap().path().to_owned();
     // Mine some blocks
     let miner = rpc.new_address().unwrap();
     mine_blocks(rpc, &miner, 10, 2).await;
     let best = best_hash(rpc);
     let (node, client) = new_node(
         socket_addr,
-        tempdir,
         ChainState::Checkpoint(Checkpoint::from_genesis(bitcoin::Network::Regtest)),
     );
     tokio::task::spawn(async move { node.run().await });
@@ -180,14 +171,12 @@ async fn live_reorg_additional_sync() {
     setup_debug_output();
     let (bitcoind, socket_addr) = start_bitcoind(true).unwrap();
     let rpc = &bitcoind.client;
-    let tempdir = tempfile::TempDir::new().unwrap().path().to_owned();
     // Mine some blocks
     let miner = rpc.new_address().unwrap();
     mine_blocks(rpc, &miner, 10, 2).await;
     let best = best_hash(rpc);
     let (node, client) = new_node(
         socket_addr,
-        tempdir,
         ChainState::Checkpoint(Checkpoint::from_genesis(bitcoin::Network::Regtest)),
     );
     tokio::task::spawn(async move { node.run().await });
@@ -235,14 +224,12 @@ async fn various_client_methods() {
     setup_debug_output();
     let (bitcoind, socket_addr) = start_bitcoind(true).unwrap();
     let rpc = &bitcoind.client;
-    let tempdir = tempfile::TempDir::new().unwrap().path().to_owned();
     // Mine a lot of blocks
     let miner = rpc.new_address().unwrap();
     mine_blocks(rpc, &miner, 500, 15).await;
     let best = best_hash(rpc);
     let (node, client) = new_node(
         socket_addr,
-        tempdir,
         ChainState::Checkpoint(Checkpoint::from_genesis(bitcoin::Network::Regtest)),
     );
     tokio::task::spawn(async move { node.run().await });
@@ -291,14 +278,12 @@ async fn stop_reorg_resync() {
     setup_debug_output();
     let (bitcoind, socket_addr) = start_bitcoind(true).unwrap();
     let rpc = &bitcoind.client;
-    let tempdir: PathBuf = tempfile::TempDir::new().unwrap().path().to_owned();
     // Mine some blocks.
     let miner = rpc.new_address().unwrap();
     mine_blocks(rpc, &miner, 10, 2).await;
     let best = best_hash(rpc);
     let (node, client) = new_node(
         socket_addr,
-        tempdir.clone(),
         ChainState::Checkpoint(Checkpoint::from_genesis(bitcoin::Network::Regtest)),
     );
     tokio::task::spawn(async move { node.run().await });
@@ -320,7 +305,6 @@ async fn stop_reorg_resync() {
     // Spin up the node on a cold start
     let (node, client) = new_node(
         socket_addr,
-        tempdir.clone(),
         ChainState::Checkpoint(Checkpoint::from_genesis(bitcoin::Network::Regtest)),
     );
     tokio::task::spawn(async move { node.run().await });
@@ -358,7 +342,6 @@ async fn stop_reorg_resync() {
     // Make sure the node does not have any corrupted headers
     let (node, client) = new_node(
         socket_addr,
-        tempdir,
         ChainState::Checkpoint(Checkpoint::from_genesis(bitcoin::Network::Regtest)),
     );
     tokio::task::spawn(async move { node.run().await });
@@ -380,14 +363,12 @@ async fn stop_reorg_two_resync() {
     setup_debug_output();
     let (bitcoind, socket_addr) = start_bitcoind(true).unwrap();
     let rpc = &bitcoind.client;
-    let tempdir: PathBuf = tempfile::TempDir::new().unwrap().path().to_owned();
     // Mine some blocks.
     let miner = rpc.new_address().unwrap();
     mine_blocks(rpc, &miner, 10, 2).await;
     let best = best_hash(rpc);
     let (node, client) = new_node(
         socket_addr,
-        tempdir.clone(),
         ChainState::Checkpoint(Checkpoint::from_genesis(bitcoin::Network::Regtest)),
     );
     tokio::task::spawn(async move { node.run().await });
@@ -412,7 +393,6 @@ async fn stop_reorg_two_resync() {
     // Make sure the reorganization is caught after a cold start
     let (node, client) = new_node(
         socket_addr,
-        tempdir.clone(),
         ChainState::Checkpoint(Checkpoint::from_genesis(bitcoin::Network::Regtest)),
     );
     tokio::task::spawn(async move { node.run().await });
@@ -449,7 +429,6 @@ async fn stop_reorg_two_resync() {
     // Make sure the node does not have any corrupted headers
     let (node, client) = new_node(
         socket_addr,
-        tempdir,
         ChainState::Checkpoint(Checkpoint::from_genesis(bitcoin::Network::Regtest)),
     );
     tokio::task::spawn(async move { node.run().await });
@@ -471,13 +450,11 @@ async fn stop_reorg_start_on_orphan() {
     setup_debug_output();
     let (bitcoind, socket_addr) = start_bitcoind(true).unwrap();
     let rpc = &bitcoind.client;
-    let tempdir: PathBuf = tempfile::TempDir::new().unwrap().path().to_owned();
     let miner = rpc.new_address().unwrap();
     mine_blocks(rpc, &miner, 17, 3).await;
     let best = best_hash(rpc);
     let (node, client) = new_node(
         socket_addr,
-        tempdir.clone(),
         ChainState::Checkpoint(Checkpoint::from_genesis(bitcoin::Network::Regtest)),
     );
     tokio::task::spawn(async move { node.run().await });
@@ -500,7 +477,6 @@ async fn stop_reorg_start_on_orphan() {
     // Spin up the node on a cold start with a stale tip
     let (node, client) = new_node(
         socket_addr,
-        tempdir.clone(),
         ChainState::Checkpoint(Checkpoint::from_genesis(bitcoin::Network::Regtest)),
     );
     tokio::task::spawn(async move { node.run().await });
@@ -539,7 +515,6 @@ async fn stop_reorg_start_on_orphan() {
     let best = best_hash(rpc);
     let (node, client) = new_node(
         socket_addr,
-        tempdir.clone(),
         ChainState::Snapshot(Snapshot::new(headers.clone()).unwrap()),
     );
     tokio::task::spawn(async move { node.run().await });
@@ -559,7 +534,6 @@ async fn stop_reorg_start_on_orphan() {
     // Make sure the node does not have any corrupted headers
     let (node, client) = new_node(
         socket_addr,
-        tempdir,
         ChainState::Snapshot(Snapshot::new(headers.clone()).unwrap()),
     );
     tokio::task::spawn(async move { node.run().await });
@@ -582,13 +556,11 @@ async fn reorg_larger_than_header_batch_syncs_to_tip() {
     setup_debug_output();
     let (bitcoind, socket_addr) = start_bitcoind(true).unwrap();
     let rpc = &bitcoind.client;
-    let tempdir: PathBuf = tempfile::TempDir::new().unwrap().path().to_owned();
     let miner = rpc.new_address().unwrap();
     mine_blocks(rpc, &miner, 10, 2).await;
     let best = best_hash(rpc);
     let (node, client) = new_node(
         socket_addr,
-        tempdir.clone(),
         ChainState::Checkpoint(Checkpoint::from_genesis(bitcoin::Network::Regtest)),
     );
     tokio::task::spawn(async move { node.run().await });
@@ -624,7 +596,6 @@ async fn reorg_larger_than_header_batch_syncs_to_tip() {
     let best = best_hash(rpc);
     let (node, client) = new_node(
         socket_addr,
-        tempdir,
         ChainState::Snapshot(Snapshot::new(headers).unwrap()),
     );
     tokio::task::spawn(async move { node.run().await });
@@ -647,7 +618,6 @@ async fn tx_can_broadcast() {
     let amount_to_op_return = Amount::from_sat(50_000);
     let (bitcoind, socket_addr) = start_bitcoind(true).unwrap();
     let rpc = &bitcoind.client;
-    let tempdir = tempfile::TempDir::new().unwrap().path().to_owned();
     // Build a random address to send to. The Regtest wallet should not own this
     let mut rng = StdRng::seed_from_u64(10001);
     let secret = SecretKey::new(&mut rng);
@@ -718,7 +688,6 @@ async fn tx_can_broadcast() {
     // Build a node to broadcast the transaction
     let (node, client) = new_node(
         socket_addr,
-        tempdir.clone(),
         ChainState::Checkpoint(Checkpoint::from_genesis(bitcoin::Network::Regtest)),
     );
     tokio::task::spawn(async move { node.run().await });
@@ -762,7 +731,6 @@ async fn one_parent_one_child_can_broadcast() {
     let child_fee = Amount::from_sat(2_000);
     let (bitcoind, socket_addr) = start_bitcoind(true).unwrap();
     let rpc = &bitcoind.client;
-    let tempdir = tempfile::TempDir::new().unwrap().path().to_owned();
     let mut rng = StdRng::seed_from_u64(10002);
     let secret = SecretKey::new(&mut rng);
     let secp = Secp256k1::new();
@@ -827,7 +795,6 @@ async fn one_parent_one_child_can_broadcast() {
     let package = Package::new_one_parent_one_child(parent, child).unwrap();
     let (node, client) = new_node(
         socket_addr,
-        tempdir.clone(),
         ChainState::Checkpoint(Checkpoint::from_genesis(bitcoin::Network::Regtest)),
     );
     tokio::task::spawn(async move { node.run().await });
@@ -1090,13 +1057,11 @@ async fn inv_fallback_after_burst_mine() {
     setup_debug_output();
     let (bitcoind, socket_addr) = start_bitcoind(true).unwrap();
     let rpc = &bitcoind.client;
-    let tempdir = tempfile::TempDir::new().unwrap().path().to_owned();
     let miner = rpc.new_address().unwrap();
     mine_blocks(rpc, &miner, 10, 2).await;
     let best = best_hash(rpc);
     let (node, client) = new_node(
         socket_addr,
-        tempdir,
         ChainState::Checkpoint(Checkpoint::from_genesis(bitcoin::Network::Regtest)),
     );
     tokio::task::spawn(async move { node.run().await });
