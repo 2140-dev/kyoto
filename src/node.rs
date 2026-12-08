@@ -24,9 +24,8 @@ use crate::{
     chain::{
         block_queue::{BlockQueue, ProcessBlockResponse},
         chain::Chain,
-        checkpoints::Checkpoint,
         error::{CFHeaderSyncError, CFilterSyncError},
-        CFHeaderChanges, ChainState, FilterCheck, HeaderSyncEffect, IndexedHeader,
+        CFHeaderChanges, ChainState, Checkpoint, FilterCheck, HeaderSyncEffect, IndexedHeader,
     },
     error::FetchBlockError,
     messages::ClientRequest,

@@ -7,7 +7,7 @@ use bitcoin::{block::Header, BlockHash, FeeRate, Wtxid};
 use tokio::sync::mpsc::Receiver;
 
 use crate::chain::{BlockHeaderChanges, IndexedHeader};
-use crate::{chain::checkpoints::Checkpoint, IndexedBlock, TrustedPeer};
+use crate::{chain::Checkpoint, IndexedBlock, TrustedPeer};
 use crate::{BlockType, GossipMonitorRequest, IndexedFilter, Package};
 
 use super::error::FetchBlockError;

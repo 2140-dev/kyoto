@@ -5,7 +5,7 @@ use std::{
 };
 
 use bip157::{
-    chain::{checkpoints::Checkpoint, BlockHeaderChanges, ChainState},
+    chain::{BlockHeaderChanges, ChainState, Checkpoint},
     client::{Client, EventReceiver},
     node::Node,
     BlockHash, Event, GossipMonitorRequestBuilder, Info, Package, ServiceFlags, Snapshot,

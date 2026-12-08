@@ -3,7 +3,7 @@
 
 use bip157::chain::{BlockHeaderChanges, ChainState};
 use bip157::messages::Event;
-use bip157::{builder::Builder, chain::checkpoints::Checkpoint, Client};
+use bip157::{builder::Builder, chain::Checkpoint, Client};
 use bip157::{BlockHash, Network};
 use bitcoin::Address;
 use std::collections::HashSet;

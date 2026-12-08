@@ -1,11 +1,9 @@
 //! Structures and checkpoints related to the blockchain.
 //!
-//! Notably, [`checkpoints`] contains known Bitcoin block hashes and heights with significant work, so Kyoto nodes do not have to sync from genesis.
+//! Notably, [`Checkpoint`] and [`Snapshot`] describe a known chain state with significant work, so Kyoto nodes do not have to sync from genesis.
 pub(crate) mod block_queue;
 #[allow(clippy::module_inception)]
 pub(crate) mod chain;
-/// Expected block header checkpoints and corresponding structure.
-pub mod checkpoints;
 /// Errors associated with the blockchain representation.
 #[allow(dead_code)]
 pub(crate) mod error;
@@ -24,7 +22,6 @@ use bitcoin::{
 
 use crate::error::SnapshotError;
 use crate::network::PeerId;
-use crate::Checkpoint;
 
 const MAX_PREV_STOP_HASHES: usize = 3;
 
@@ -87,6 +84,45 @@ pub enum ChainState {
     ///
     /// Note that no reorganizations can be reported.
     Checkpoint(Checkpoint),
+}
+
+/// A known block hash in the chain of most work.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Checkpoint {
+    /// The index of the block hash.
+    height: u32,
+    /// The Bitcoin block hash expected at this height
+    hash: BlockHash,
+}
+
+impl Checkpoint {
+    /// Create a new checkpoint from a known checkpoint of significant work.
+    pub fn new(height: u32, hash: BlockHash) -> Self {
+        Checkpoint { height, hash }
+    }
+
+    /// The index of the block hash.
+    pub fn height(&self) -> u32 {
+        self.height
+    }
+
+    /// The Bitcoin block hash expected at this height
+    pub fn block_hash(&self) -> BlockHash {
+        self.hash
+    }
+
+    /// Build a checkpoint from the genesis block for a given network.
+    pub fn from_genesis(params: impl AsRef<Params>) -> Self {
+        let genesis_block = genesis_block(params);
+        let hash = genesis_block.block_hash();
+        Checkpoint { height: 0, hash }
+    }
+}
+
+impl From<(u32, BlockHash)> for Checkpoint {
+    fn from(value: (u32, BlockHash)) -> Self {
+        Checkpoint::new(value.0, value.1)
+    }
 }
 
 /// A contiguous chain of block headers to start the sync from.

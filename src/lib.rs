@@ -69,7 +69,7 @@ use std::{
 
 // Re-exports
 #[doc(inline)]
-pub use chain::checkpoints::Checkpoint;
+pub use chain::Checkpoint;
 #[doc(inline)]
 pub use chain::Snapshot;
 

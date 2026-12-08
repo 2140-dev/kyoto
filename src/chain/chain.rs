@@ -421,7 +421,7 @@ mod tests {
     use crate::chain::ChainState;
     use crate::FilterType;
     use crate::{
-        chain::checkpoints::Checkpoint,
+        chain::Checkpoint,
         messages::{Event, Info, Warning},
         Dialog,
     };
