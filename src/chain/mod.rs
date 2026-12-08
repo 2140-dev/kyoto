@@ -82,11 +82,17 @@ pub enum ChainState {
     Snapshot(Snapshot),
     /// A single checkpoint to start the sync _strictly after_.
     ///
-    /// Note that no reorganizations can be reported.
+    /// Note that no reorganizations can be reported. Furthermore,
+    /// the difficulty validity cannot be audited when using this
+    /// option. It is preferable to use [`Self::Snapshot`] instead.
     Checkpoint(Checkpoint),
 }
 
 /// A known block hash in the chain of most work.
+///
+/// The node will be unable to validate the difficulty
+/// of incoming blocks when using this type. Prefer [`Snapshot`]
+/// whenever possible.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Checkpoint {
     /// The index of the block hash.
