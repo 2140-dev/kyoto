@@ -110,13 +110,6 @@ impl Checkpoint {
     pub fn block_hash(&self) -> BlockHash {
         self.hash
     }
-
-    /// Build a checkpoint from the genesis block for a given network.
-    pub fn from_genesis(params: impl AsRef<Params>) -> Self {
-        let genesis_block = genesis_block(params);
-        let hash = genesis_block.block_hash();
-        Checkpoint { height: 0, hash }
-    }
 }
 
 impl From<(u32, BlockHash)> for Checkpoint {

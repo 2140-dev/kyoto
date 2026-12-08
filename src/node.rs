@@ -33,7 +33,7 @@ use crate::{
         peer_map::PeerMap, LastBlockMonitor, MainThreadMessage, PeerId, PeerMessage,
         PeerThreadMessage,
     },
-    Config, IndexedBlock, NodeState, Package,
+    Config, IndexedBlock, NodeState, Package, Snapshot,
 };
 
 use super::{
@@ -113,8 +113,7 @@ impl Node {
             peer_timeout_config,
         );
         // Build the chain
-        let chain_state =
-            chain_state.unwrap_or(ChainState::Checkpoint(Checkpoint::from_genesis(network)));
+        let chain_state = chain_state.unwrap_or(ChainState::Snapshot(Snapshot::genesis(network)));
         let chain = Chain::new(
             network,
             chain_state,
