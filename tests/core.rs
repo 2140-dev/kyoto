@@ -5,11 +5,11 @@ use std::{
 };
 
 use bip157::{
-    chain::{checkpoints::Checkpoint, BlockHeaderChanges, ChainState},
+    chain::{BlockHeaderChanges, ChainState, Checkpoint},
     client::{Client, EventReceiver},
     node::Node,
-    BlockHash, Event, GossipMonitorRequestBuilder, Info, Package, ServiceFlags, Transaction,
-    TrustedPeer, Warning,
+    BlockHash, Event, GossipMonitorRequestBuilder, Info, Package, ServiceFlags, Snapshot,
+    Transaction, TrustedPeer, Warning,
 };
 use bitcoin::{
     absolute,
@@ -540,7 +540,7 @@ async fn stop_reorg_start_on_orphan() {
     let (node, client) = new_node(
         socket_addr,
         tempdir.clone(),
-        ChainState::Snapshot(headers.clone()),
+        ChainState::Snapshot(Snapshot::new(headers.clone()).unwrap()),
     );
     tokio::task::spawn(async move { node.run().await });
     let Client {
@@ -557,7 +557,11 @@ async fn stop_reorg_start_on_orphan() {
     mine_blocks(rpc, &miner, 2, 1).await;
     let best = best_hash(rpc);
     // Make sure the node does not have any corrupted headers
-    let (node, client) = new_node(socket_addr, tempdir, ChainState::Snapshot(headers.clone()));
+    let (node, client) = new_node(
+        socket_addr,
+        tempdir,
+        ChainState::Snapshot(Snapshot::new(headers.clone()).unwrap()),
+    );
     tokio::task::spawn(async move { node.run().await });
     let Client {
         requester,
@@ -618,7 +622,11 @@ async fn reorg_larger_than_header_batch_syncs_to_tip() {
     }
     tokio::time::sleep(Duration::from_secs(2)).await;
     let best = best_hash(rpc);
-    let (node, client) = new_node(socket_addr, tempdir, ChainState::Snapshot(headers));
+    let (node, client) = new_node(
+        socket_addr,
+        tempdir,
+        ChainState::Snapshot(Snapshot::new(headers).unwrap()),
+    );
     tokio::task::spawn(async move { node.run().await });
     let Client {
         requester,

@@ -37,19 +37,7 @@ impl Chain {
         filter_type: FilterType,
     ) -> Self {
         let header_chain = match chain_state {
-            ChainState::Snapshot(headers) => {
-                let mut header_iter = headers.into_iter();
-                match header_iter.next() {
-                    Some(header) => {
-                        let mut block_tree = BlockTree::new(header, network);
-                        for rest in header_iter {
-                            let _ = block_tree.accept_header(rest.header);
-                        }
-                        block_tree
-                    }
-                    None => BlockTree::from_genesis(network),
-                }
-            }
+            ChainState::Snapshot(snapshot) => BlockTree::from_snapshot(snapshot, network),
             ChainState::Checkpoint(cp) => BlockTree::new(cp, network),
         };
         Chain {
@@ -433,7 +421,7 @@ mod tests {
     use crate::chain::ChainState;
     use crate::FilterType;
     use crate::{
-        chain::checkpoints::Checkpoint,
+        chain::Checkpoint,
         messages::{Event, Info, Warning},
         Dialog,
     };

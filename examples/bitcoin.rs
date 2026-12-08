@@ -3,7 +3,7 @@
 
 use bip157::builder::Builder;
 use bip157::chain::ChainState;
-use bip157::{Checkpoint, Client, Event, Info, Network, ScriptBuf};
+use bip157::{Client, Event, Info, Network, ScriptBuf, Snapshot};
 use std::collections::HashSet;
 use tokio::time::Instant;
 
@@ -15,8 +15,8 @@ async fn main() {
     let subscriber = tracing_subscriber::FmtSubscriber::new();
     tracing::subscriber::set_global_default(subscriber).unwrap();
     let now = Instant::now();
-    let checkpoint = Checkpoint::taproot_activation();
-    let start_height = checkpoint.height();
+    let snapshot = Snapshot::taproot_activation();
+    let start_height = snapshot.start_height();
     let mut chain_height = start_height;
     // Add Bitcoin scripts to scan the blockchain for
     let address = ScriptBuf::new_op_return(b"Kyoto light client");
@@ -31,7 +31,7 @@ async fn main() {
         // The number of connections we would like to maintain
         .required_peers(2)
         // Only scan for taproot scripts
-        .chain_state(ChainState::Checkpoint(checkpoint))
+        .chain_state(ChainState::Snapshot(snapshot))
         // .headers_only_sync()
         // Add some initial peers
         // .add_peers(seeds.into_iter().map(From::from))

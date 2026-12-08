@@ -1,11 +1,9 @@
 //! Structures and checkpoints related to the blockchain.
 //!
-//! Notably, [`checkpoints`] contains known Bitcoin block hashes and heights with significant work, so Kyoto nodes do not have to sync from genesis.
+//! Notably, [`Checkpoint`] and [`Snapshot`] describe a known chain state with significant work, so Kyoto nodes do not have to sync from genesis.
 pub(crate) mod block_queue;
 #[allow(clippy::module_inception)]
 pub(crate) mod chain;
-/// Expected block header checkpoints and corresponding structure.
-pub mod checkpoints;
 /// Errors associated with the blockchain representation.
 #[allow(dead_code)]
 pub(crate) mod error;
@@ -13,16 +11,17 @@ pub(crate) mod graph;
 
 use std::collections::VecDeque;
 
-use bitcoin::constants::SUBSIDY_HALVING_INTERVAL;
+use bitcoin::consensus::encode::deserialize_hex;
+use bitcoin::constants::{genesis_block, SUBSIDY_HALVING_INTERVAL};
 use bitcoin::hashes::{sha256d, Hash};
 use bitcoin::Amount;
 use bitcoin::{
     bip158::BlockFilter, block::Header, p2p::message_filter::CFHeaders, params::Params, BlockHash,
-    FilterHash, FilterHeader, ScriptBuf, Target, Work,
+    FilterHash, FilterHeader, Network, ScriptBuf, Target, Work,
 };
 
+use crate::error::SnapshotError;
 use crate::network::PeerId;
-use crate::Checkpoint;
 
 const MAX_PREV_STOP_HASHES: usize = 3;
 
@@ -79,12 +78,128 @@ pub enum BlockHeaderChanges {
 /// A previous chain state to start the sync from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ChainState {
-    /// A summary of the chain state. The vector of headers should ideally be contiguous.
-    Snapshot(Vec<IndexedHeader>),
+    /// A contiguous chain of headers, starting from its first header.
+    Snapshot(Snapshot),
     /// A single checkpoint to start the sync _strictly after_.
     ///
     /// Note that no reorganizations can be reported.
     Checkpoint(Checkpoint),
+}
+
+/// A known block hash in the chain of most work.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Checkpoint {
+    /// The index of the block hash.
+    height: u32,
+    /// The Bitcoin block hash expected at this height
+    hash: BlockHash,
+}
+
+impl Checkpoint {
+    /// Create a new checkpoint from a known checkpoint of significant work.
+    pub fn new(height: u32, hash: BlockHash) -> Self {
+        Checkpoint { height, hash }
+    }
+
+    /// The index of the block hash.
+    pub fn height(&self) -> u32 {
+        self.height
+    }
+
+    /// The Bitcoin block hash expected at this height
+    pub fn block_hash(&self) -> BlockHash {
+        self.hash
+    }
+
+    /// Build a checkpoint from the genesis block for a given network.
+    pub fn from_genesis(params: impl AsRef<Params>) -> Self {
+        let genesis_block = genesis_block(params);
+        let hash = genesis_block.block_hash();
+        Checkpoint { height: 0, hash }
+    }
+}
+
+impl From<(u32, BlockHash)> for Checkpoint {
+    fn from(value: (u32, BlockHash)) -> Self {
+        Checkpoint::new(value.0, value.1)
+    }
+}
+
+/// A contiguous chain of block headers to start the sync from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Snapshot(Vec<IndexedHeader>);
+
+impl Snapshot {
+    /// Build a snapshot from headers ordered by height.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SnapshotError::Empty`] if `headers` is empty. Use [`Snapshot::genesis`] to
+    /// start from the genesis block instead.
+    ///
+    /// Returns [`SnapshotError::NotContiguous`] if any header does not directly extend the one
+    /// before it, either by height or by previous block hash.
+    pub fn new(headers: impl IntoIterator<Item = IndexedHeader>) -> Result<Self, SnapshotError> {
+        let headers: Vec<IndexedHeader> = headers.into_iter().collect();
+        if headers.is_empty() {
+            return Err(SnapshotError::Empty);
+        }
+        if let Some(pair) = headers.windows(2).find(|pair| {
+            pair[0].height.checked_add(1) != Some(pair[1].height)
+                || pair[1].header.prev_blockhash != pair[0].block_hash()
+        }) {
+            return Err(SnapshotError::NotContiguous {
+                height: pair[1].height,
+            });
+        }
+        Ok(Self(headers))
+    }
+
+    /// A single-header snapshot for the given network.
+    pub fn genesis(network: Network) -> Self {
+        let header = genesis_block(network).header;
+        Self(vec![IndexedHeader { height: 0, header }])
+    }
+
+    /// Starting height of a contiguous chain of headers.
+    pub fn start_height(&self) -> u32 {
+        self.0[0].height
+    }
+
+    /// The headers of the snapshot, ordered by height.
+    pub fn headers(&self) -> &[IndexedHeader] {
+        &self.0
+    }
+
+    pub(crate) fn into_headers(self) -> Vec<IndexedHeader> {
+        self.0
+    }
+
+    /// One block before the activation of the segwit softfork.
+    ///
+    /// # Note
+    ///
+    /// This snapshot is only available on the Bitcoin network (`main`, "mainnet").
+    pub fn segwit_activation() -> Self {
+        let header: Header = deserialize_hex("02000020ca03823ead70b2a2449e591c1c3bebd8eb0bbab788ec3b000000000000000000c923486e8a03e68504dd59c81a3b942a431eb0c6298592b0000986409f6722ff73319e59e0300118194e0e38").unwrap();
+        Self(vec![IndexedHeader {
+            height: 481_823,
+            header,
+        }])
+    }
+
+    /// One block before the activation of the taproot softfork.
+    ///
+    /// # Note
+    ///
+    /// This snapshot is only available on the Bitcoin network (`main`, "mainnet").
+    pub fn taproot_activation() -> Self {
+        let header: Header = deserialize_hex("0400002065599564ed457e14bfebfcc1cc10f2e379cdf2f903350400000000000000000067656e12001e5ca785a486868b0af7e5fbb561fbb091492fcad0ceda2db663872a979061cffe0c17b2d340ce").unwrap();
+        Self(vec![IndexedHeader {
+            height: 709_631,
+            header,
+        }])
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

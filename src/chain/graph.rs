@@ -1,10 +1,9 @@
 use std::collections::{BTreeMap, HashMap};
 
 use crate::Checkpoint;
+use crate::Snapshot;
 
-use bitcoin::{
-    block::Header, constants::genesis_block, BlockHash, CompactTarget, FilterHash, Network, Work,
-};
+use bitcoin::{block::Header, BlockHash, CompactTarget, FilterHash, Network, Work};
 
 use super::{FilterCommitment, HeightExt, IndexedHeader, ZerolikeExt};
 
@@ -64,8 +63,12 @@ impl From<Checkpoint> for Tip {
 
 impl From<IndexedHeader> for Tip {
     fn from(value: IndexedHeader) -> Self {
-        let hash = value.block_hash();
-        Tip::from_checkpoint(value.height, hash)
+        Self {
+            hash: value.block_hash(),
+            height: value.height,
+            next_work_required: Some(value.header.bits),
+            acc_work: Work::zero(),
+        }
     }
 }
 
@@ -112,24 +115,23 @@ impl BlockTree {
         }
     }
 
-    pub(crate) fn from_genesis(network: Network) -> Self {
-        let genesis = genesis_block(network);
-        let height = 0;
-        let hash = genesis.block_hash();
-        let tip = Tip {
-            hash,
-            height,
-            next_work_required: Some(genesis.header.bits),
-            acc_work: Work::zero(),
-        };
-        let headers = HashMap::with_capacity(20_000);
-        Self {
-            canonical_hashes: BTreeMap::new(),
-            headers,
-            active_tip: tip,
-            candidate_forks: Vec::with_capacity(2),
-            network,
+    // Inserts all headers from the snapshot.
+    pub(crate) fn from_snapshot(snapshot: Snapshot, network: Network) -> Self {
+        let mut headers = snapshot.into_headers().into_iter();
+        let first = headers.next().expect("a snapshot is never empty");
+        let mut tree = Self::new(first, network);
+        let hash = first.block_hash();
+        tree.headers
+            .insert(hash, BlockNode::new(first.height, first.header));
+        tree.canonical_hashes.insert(first.height, hash);
+        for indexed in headers {
+            let _ = tree.accept_header(indexed.header);
         }
+        tree
+    }
+
+    pub(crate) fn from_genesis(network: Network) -> Self {
+        Self::from_snapshot(Snapshot::genesis(network), network)
     }
 
     pub(crate) fn accept_header(&mut self, new_header: Header) -> AcceptHeaderChanges {
@@ -478,11 +480,10 @@ impl BlockTree {
         self.ancestors(self.active_tip.hash)
     }
 
-    // The lowest height of the canonical chain above genesis, or the tip if there is none.
+    // The lowest height of the canonical chain, or the tip if there is none.
     pub(crate) fn lowest_stored_block_height(&self) -> Height {
         self.canonical_hashes
-            .range(1..)
-            .next()
+            .first_key_value()
             .map(|(&height, _)| height)
             .unwrap_or(self.active_tip.height)
     }
@@ -495,8 +496,7 @@ impl BlockTree {
     ) -> Option<&BlockNode> {
         let mut low = self
             .canonical_hashes
-            .range(1..)
-            .next()
+            .first_key_value()
             .map(|(&height, _)| height)?;
         let mut high = self.active_tip.height;
         let mut found = None;
@@ -511,7 +511,10 @@ impl BlockTree {
                     found = Some(node);
                     low = mid + 1;
                 }
-                _ => high = mid - 1,
+                _ => match mid.checked_sub(1) {
+                    Some(below) => high = below,
+                    None => break,
+                },
             }
         }
         found
@@ -565,6 +568,7 @@ impl<'a> Iterator for BlockNodeIterator<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bitcoin::constants::genesis_block;
     use bitcoind::serde_json;
     use std::fs::File;
     use std::str::FromStr;

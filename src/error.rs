@@ -125,3 +125,29 @@ impl core::fmt::Display for PackageError {
 }
 
 impl_sourceless_error!(PackageError);
+
+/// Errors building a [`Snapshot`](crate::Snapshot) from a list of headers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SnapshotError {
+    /// No headers were provided.
+    Empty,
+    /// The header at this height does not extend the header before it.
+    NotContiguous {
+        /// Height of the first header that does not connect.
+        height: u32,
+    },
+}
+
+impl core::fmt::Display for SnapshotError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            SnapshotError::Empty => write!(f, "a snapshot needs at least one header"),
+            SnapshotError::NotContiguous { height } => write!(
+                f,
+                "the header at height {height} does not extend the previous header"
+            ),
+        }
+    }
+}
+
+impl_sourceless_error!(SnapshotError);
