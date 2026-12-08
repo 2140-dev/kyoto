@@ -5,6 +5,55 @@ Notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.10.0
+
+## Added
+
+- `Snapshot` type, validated to be a non-empty, contiguous run of headers
+- `Snapshot::genesis` to start a sync from the genesis block
+- `Builder::maximum_event_queue_size` to configure the size of pending events
+- `Warning::PeerMisbehaved` with a `Misbehavior` enum
+- `Warning::ConnectionFailed` with a `ConnectionFailure` enum
+- `TrustedPeer::with_services`
+- `From` IPv4 and IPv6 address types for `TrustedPeer`
+- `std::error::Error` for `PackageError`
+- Derive common traits on public types
+- `Security` section in the `README`
+
+## Changed
+
+- `HashCheckpoint` renamed to `Checkpoint`, with fields sealed behind `height` and `block_hash`
+- String-based `TryFrom` impls for `Checkpoint` removed
+- `Checkpoint::from_genesis` removed in favor of `Snapshot::genesis`
+- `ChainState::Snapshot` takes a `Snapshot`
+- The default chain state is a genesis `Snapshot`, so a rescan includes the genesis filter
+- `Warning::UnexpectedSyncError` and `Warning::UnsolicitedMessage` replaced by `Warning::PeerMisbehaved`
+- `Warning::CouldNotConnect`, `Warning::PeerTimedOut` and `Warning::NoCompactFilters` replaced by `Warning::ConnectionFailed`
+- `TrustedPeer::new` takes a `u16` port
+- `SendError` and `RecvError` variants renamed to `Send` and `Recv` on `ClientError` and `FetchBlockError`
+- Error enums are `#[non_exhaustive]`
+- `From<SendError<T>>` for `ClientError` removed
+- `UnboundedReceiver` re-export removed
+- `SyncUpdate` fields are private
+- Height-only `Ord` removed from `IndexedFilter` and `IndexedHeader`
+- `IndexedFilter::block_filter` renamed to `into_block_filter`
+- `IndexedFilter::contains_any` accepts `IntoIterator`
+- `GossipMonitorRequestBuilder` methods renamed to `from_expected_outpoints` and `add_output_scripts`
+- Maximum pending events depend on the event channel size
+- Replaced `bitcoin-address-book` with an internal address manager
+- Removed `Work` field from `BlockNode` to reduce memory usage
+- Bumped `hashes` to `1.0.0`
+
+## Fixed
+
+- Inform user of reorganized block request
+- Stop handling `reject` messages
+- Do not ban peers for unconnectable headers during initial sync
+- Prevent trusted peers from rotating
+- Error on client requests for stale blocks early (Loupe report)
+- Reject filters above the current stop height (Loupe report)
+- Treat gossip peers as usual in the address table (Loupe report)
+
 ## 0.9.0
 
 ## Added
