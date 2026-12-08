@@ -81,8 +81,8 @@ pub enum BlockHeaderChanges {
 /// A previous chain state to start the sync from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ChainState {
-    /// A summary of the chain state. The vector of headers should ideally be contiguous.
-    Snapshot(Vec<IndexedHeader>),
+    /// A contiguous chain of headers, starting from its first header.
+    Snapshot(Snapshot),
     /// A single checkpoint to start the sync _strictly after_.
     ///
     /// Note that no reorganizations can be reported.
@@ -133,6 +133,10 @@ impl Snapshot {
     /// The headers of the snapshot, ordered by height.
     pub fn headers(&self) -> &[IndexedHeader] {
         &self.0
+    }
+
+    pub(crate) fn into_headers(self) -> Vec<IndexedHeader> {
+        self.0
     }
 
     /// One block before the activation of the segwit softfork.
