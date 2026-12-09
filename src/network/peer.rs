@@ -672,7 +672,10 @@ mod tests {
         let dialog = Arc::new(Dialog::new(info_tx, warn_tx, event_tx, usize::MAX));
         let mut chain = Chain::new(
             network,
-            ChainState::Checkpoint(crate::Checkpoint::from_genesis(network)),
+            ChainState::Checkpoint(crate::Checkpoint::new(
+                0,
+                genesis_block(network).block_hash(),
+            )),
             dialog.clone(),
             1,
             FilterType::Basic,

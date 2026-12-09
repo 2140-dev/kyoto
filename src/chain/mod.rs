@@ -82,11 +82,17 @@ pub enum ChainState {
     Snapshot(Snapshot),
     /// A single checkpoint to start the sync _strictly after_.
     ///
-    /// Note that no reorganizations can be reported.
+    /// Note that no reorganizations can be reported. Furthermore,
+    /// the difficulty validity cannot be audited when using this
+    /// option. It is preferable to use [`Self::Snapshot`] instead.
     Checkpoint(Checkpoint),
 }
 
 /// A known block hash in the chain of most work.
+///
+/// The node will be unable to validate the difficulty
+/// of incoming blocks when using this type. Prefer [`Snapshot`]
+/// whenever possible.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Checkpoint {
     /// The index of the block hash.
@@ -109,13 +115,6 @@ impl Checkpoint {
     /// The Bitcoin block hash expected at this height
     pub fn block_hash(&self) -> BlockHash {
         self.hash
-    }
-
-    /// Build a checkpoint from the genesis block for a given network.
-    pub fn from_genesis(params: impl AsRef<Params>) -> Self {
-        let genesis_block = genesis_block(params);
-        let hash = genesis_block.block_hash();
-        Checkpoint { height: 0, hash }
     }
 }
 
