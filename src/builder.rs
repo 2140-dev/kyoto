@@ -160,7 +160,7 @@ impl Builder {
     /// [`EventReceiver`](crate::EventReceiver). Filter downloads pause while this limit is
     /// exceeded and resume as events are consumed.
     ///
-    /// The size will be clamped to a minimum of 128 MiB.
+    /// The size will be clamped to a minimum of 25 MiB.
     pub fn maximum_event_queue_size(mut self, bytes: usize) -> Self {
         self.config.max_event_queue_size = bytes.max(MIN_EVENT_QUEUE_SIZE);
         self
