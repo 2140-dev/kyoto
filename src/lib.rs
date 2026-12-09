@@ -100,7 +100,8 @@ pub use bitcoin::{
 
 pub extern crate tokio;
 
-const MIN_EVENT_QUEUE_SIZE: usize = 128 * 1024 * 1024;
+const MIN_EVENT_QUEUE_SIZE: usize = 25 * 1024 * 1024;
+const DEFAULT_EVENT_QUEUE_SIZE: usize = 128 * 1024 * 1024;
 const FILTER_TYPICAL_SIZE: usize = 24 * 1024;
 
 /// A Bitcoin [`Block`] with associated height.
@@ -418,7 +419,7 @@ impl Default for Config {
             filter_type: FilterType::default(),
             block_type: BlockType::default(),
             headers_only_sync: Default::default(),
-            max_event_queue_size: MIN_EVENT_QUEUE_SIZE,
+            max_event_queue_size: DEFAULT_EVENT_QUEUE_SIZE,
         }
     }
 }
