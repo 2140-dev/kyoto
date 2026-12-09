@@ -10,14 +10,14 @@ use super::{socks::resolve_socks5, ConnectionType};
 const SIGNET_SEEDS: &[&str; 3] = &[
     "seed.dlsouza.lol",
     "seed.signet.bitcoin.sprovoost.nl",
-    "seed.signet.achownodes.xyz",
+    "seed.signet.achownodes.org",
 ];
 
 const TESTNET_SEEDS: &[&str; 4] = &[
     "testnet-seed.bitcoin.jonasschnelli.ch",
     "seed.tbtc.petertodd.net",
     "testnet-seed.bluematt.me",
-    "seed.testnet.achownodes.xyz",
+    "seed.testnet.achownodes.org",
 ];
 
 const MAINNET_SEEDS: &[&str; 8] = &[
@@ -27,7 +27,7 @@ const MAINNET_SEEDS: &[&str; 8] = &[
     "seed.bitcoin.sprovoost.nl",
     "dnsseed.emzy.de",
     "seed.bitcoin.wiz.biz",
-    "seed.mainnet.achownodes.xyz",
+    "seed.mainnet.achownodes.org",
     "seed.rustaceanrob.com",
 ];
 
