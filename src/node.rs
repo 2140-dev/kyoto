@@ -312,7 +312,7 @@ impl Node {
                             }
                             ClientMessage::SubscribeGossip(request) => {
                                 let (req, oneshot) = request.into_values();
-                                let recv = self.peer_map.subscribe_to_gossip(req.scripts, req.txins).await;
+                                let recv = self.peer_map.subscribe_to_gossip(req.scripts, req.txins, req.forward_all).await;
                                 if oneshot.send(recv).is_err() {
                                     self.dialog.send_warning(Warning::ChannelDropped);
                                 };

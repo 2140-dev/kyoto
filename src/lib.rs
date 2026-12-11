@@ -615,6 +615,20 @@ impl From<Transaction> for Package {
 pub struct GossipMonitorRequest {
     scripts: HashSet<ScriptBuf>,
     txins: HashSet<OutPoint>,
+    forward_all: bool,
+}
+
+impl GossipMonitorRequest {
+    /// Forward all transactions received by gossip. This is useful in the case
+    /// of receiving silent payments, for instance, where output scripts cannot
+    /// be known ahead of time.
+    pub fn forward_all() -> Self {
+        Self {
+            scripts: HashSet::new(),
+            txins: HashSet::new(),
+            forward_all: true,
+        }
+    }
 }
 
 /// Build a new [`GossipMonitorRequest`].
@@ -662,6 +676,7 @@ impl GossipMonitorRequestBuilder {
         GossipMonitorRequest {
             scripts: self.scripts,
             txins: self.txins,
+            forward_all: false,
         }
     }
 }

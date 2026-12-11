@@ -14,6 +14,7 @@ pub(crate) enum TransactionCheck {
 pub(crate) struct GossipMonitor {
     scripts: HashSet<ScriptBuf>,
     txins: HashSet<OutPoint>,
+    forward_all: bool,
     sender: Sender<Transaction>,
 }
 
@@ -21,11 +22,13 @@ impl GossipMonitor {
     pub(crate) fn new(
         scripts: HashSet<ScriptBuf>,
         txins: HashSet<OutPoint>,
+        forward_all: bool,
         sender: Sender<Transaction>,
     ) -> Self {
         Self {
             scripts,
             txins,
+            forward_all,
             sender,
         }
     }
@@ -34,14 +37,16 @@ impl GossipMonitor {
         &mut self,
         scripts: impl IntoIterator<Item = ScriptBuf>,
         txins: impl IntoIterator<Item = OutPoint>,
+        forward_all: bool,
     ) {
         self.scripts.extend(scripts);
         self.txins.extend(txins);
+        self.forward_all |= forward_all;
     }
 
     fn matches(&self, tx: &Transaction) -> bool {
         // All transactions check all outputs for constant time scanning
-        let mut is_relevant = false;
+        let mut is_relevant = self.forward_all;
         for txin in &tx.input {
             is_relevant |= self.txins.contains(&txin.previous_output);
         }
