@@ -452,12 +452,18 @@ impl PeerMap {
         &mut self,
         scripts: HashSet<ScriptBuf>,
         txins: HashSet<OutPoint>,
+        forward_all: bool,
     ) -> Option<Receiver<Transaction>> {
         match core::mem::take(&mut self.gossip) {
             GossipSubscriptionStatus::Unsubscribed => {
                 let (tx, rx) = mpsc::channel(64);
                 self.gossip = GossipSubscriptionStatus::Subscribed {
-                    monitor: Arc::new(Mutex::new(GossipMonitor::new(scripts, txins, tx))),
+                    monitor: Arc::new(Mutex::new(GossipMonitor::new(
+                        scripts,
+                        txins,
+                        forward_all,
+                        tx,
+                    ))),
                     active_peer: None,
                 };
                 Some(rx)
@@ -466,7 +472,7 @@ impl PeerMap {
                 monitor,
                 active_peer,
             } => {
-                monitor.lock().await.extend(scripts, txins);
+                monitor.lock().await.extend(scripts, txins, forward_all);
                 self.gossip = GossipSubscriptionStatus::Subscribed {
                     monitor,
                     active_peer,
