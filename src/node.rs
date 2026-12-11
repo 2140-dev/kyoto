@@ -64,8 +64,8 @@ pub struct Node {
     required_peers: PeerRequirement,
     dialog: Arc<Dialog>,
     block_queue: BlockQueue,
-    client_recv: UnboundedReceiver<ClientMessage>,
-    peer_recv: Receiver<PeerThreadMessage>,
+    client_rx: UnboundedReceiver<ClientMessage>,
+    peer_thread_rx: Receiver<PeerThreadMessage>,
     headers_only_sync: bool,
     filter_downloads: FilterDownloads,
 }
@@ -88,7 +88,7 @@ impl Node {
         let (info_tx, info_rx) = mpsc::channel::<Info>(32);
         let (warn_tx, warn_rx) = mpsc::channel::<Warning>(512);
         let (event_tx, event_rx) = mpsc::unbounded_channel::<Event>();
-        let (ctx, crx) = mpsc::unbounded_channel::<ClientMessage>();
+        let (client_tx, client_rx) = mpsc::unbounded_channel::<ClientMessage>();
         // A structured way to talk to the client
         let dialog = Arc::new(Dialog::new(
             info_tx,
@@ -97,13 +97,13 @@ impl Node {
             max_event_queue_size,
         ));
         let event_rx = EventReceiver::new(event_rx, Arc::clone(&dialog.pending_event_bytes));
-        let client = Client::new(info_rx, warn_rx, event_rx, ctx);
+        let client = Client::new(info_rx, warn_rx, event_rx, client_tx);
         // We always assume we are behind
         let state = NodeState::Behind;
         // Configure the peer manager
-        let (mtx, mrx) = mpsc::channel::<PeerThreadMessage>(32);
+        let (peer_thread_tx, peer_thread_rx) = mpsc::channel::<PeerThreadMessage>(32);
         let peer_map = PeerMap::new(
-            mtx,
+            peer_thread_tx,
             network,
             block_type,
             white_list,
@@ -129,8 +129,8 @@ impl Node {
                 required_peers: required_peers.into(),
                 dialog,
                 block_queue: BlockQueue::new(peer_timeout_config.response_timeout),
-                client_recv: crx,
-                peer_recv: mrx,
+                client_rx,
+                peer_thread_rx,
                 headers_only_sync,
                 filter_downloads: Default::default(),
             },
@@ -162,7 +162,7 @@ impl Node {
             self.get_blocks();
             // Either handle a message from a remote peer or from our client
             select! {
-                peer = self.peer_recv.recv() => {
+                peer = self.peer_thread_rx.recv() => {
                     match peer {
                         Some(peer_thread) => {
                             match peer_thread.message {
@@ -226,7 +226,7 @@ impl Node {
                         _ => continue,
                     }
                 },
-                message = self.client_recv.recv() => {
+                message = self.client_rx.recv() => {
                     if let Some(message) = message {
                         match message {
                             ClientMessage::Shutdown => return Ok(()),

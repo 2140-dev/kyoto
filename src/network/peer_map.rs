@@ -39,11 +39,11 @@ use super::{AddressBook, ConnectionType, MainThreadMessage, PeerThreadMessage};
 const NEW_PEER_SELECT_ATTEMPTS: usize = 20;
 
 fn deliver(
-    ptx: &Sender<MainThreadMessage>,
+    main_thread_tx: &Sender<MainThreadMessage>,
     handle: &JoinHandle<Result<(), PeerError>>,
     message: MainThreadMessage,
 ) -> bool {
-    match ptx.try_send(message) {
+    match main_thread_tx.try_send(message) {
         Ok(()) => true,
         Err(TrySendError::Full(_)) => {
             handle.abort();
@@ -61,7 +61,7 @@ type Whitelist = Vec<TrustedPeer>;
 pub(crate) struct ManagedPeer {
     record: Record,
     broadcast_min: FeeRate,
-    ptx: Sender<MainThreadMessage>,
+    main_thread_tx: Sender<MainThreadMessage>,
     handle: JoinHandle<Result<(), PeerError>>,
 }
 
@@ -70,7 +70,7 @@ pub(crate) struct ManagedPeer {
 struct GossipPeer {
     id: PeerId,
     record: Record,
-    ptx: Sender<MainThreadMessage>,
+    main_thread_tx: Sender<MainThreadMessage>,
     handle: JoinHandle<Result<(), PeerError>>,
 }
 
@@ -92,7 +92,7 @@ pub(crate) struct PeerMap {
     current_id: PeerId,
     network: Network,
     block_type: BlockType,
-    mtx: Sender<PeerThreadMessage>,
+    peer_thread_tx: Sender<PeerThreadMessage>,
     map: HashMap<PeerId, ManagedPeer>,
     gossip: GossipSubscriptionStatus,
     db: Arc<Mutex<AddressBook>>,
@@ -105,7 +105,7 @@ pub(crate) struct PeerMap {
 impl PeerMap {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
-        mtx: Sender<PeerThreadMessage>,
+        peer_thread_tx: Sender<PeerThreadMessage>,
         network: Network,
         block_type: BlockType,
         whitelist: Whitelist,
@@ -120,7 +120,7 @@ impl PeerMap {
             current_id: PeerId(0),
             network,
             block_type,
-            mtx,
+            peer_thread_tx,
             map: HashMap::new(),
             gossip: GossipSubscriptionStatus::Unsubscribed,
             db: Arc::new(Mutex::new(AddressBook::new())),
@@ -173,7 +173,7 @@ impl PeerMap {
                     id,
                     ManagedPeer {
                         record,
-                        ptx,
+                        main_thread_tx,
                         handle,
                         ..
                     },
@@ -185,7 +185,7 @@ impl PeerMap {
                     active_peer: Some(GossipPeer {
                         id,
                         record,
-                        ptx,
+                        main_thread_tx,
                         handle,
                     }),
                 };
@@ -201,7 +201,7 @@ impl PeerMap {
         loaded_peer: Record,
         relay_policy: RelayPolicy,
     ) -> Result<(PeerId, ManagedPeer), PeerError> {
-        let (ptx, prx) = mpsc::channel::<MainThreadMessage>(32);
+        let (main_thread_tx, main_thread_rx) = mpsc::channel::<MainThreadMessage>(32);
         let (addr, port) = loaded_peer.network_addr();
         if !self.connector.can_connect(&addr) {
             let mut db_lock = self.db.lock().await;
@@ -216,8 +216,8 @@ impl PeerMap {
             self.network,
             self.block_type,
             relay_policy,
-            self.mtx.clone(),
-            prx,
+            self.peer_thread_tx.clone(),
+            main_thread_rx,
             Arc::clone(&self.dialog),
             Arc::clone(&self.db),
             self.timeout_config,
@@ -242,7 +242,7 @@ impl PeerMap {
             ManagedPeer {
                 record: loaded_peer,
                 broadcast_min: FeeRate::BROADCAST_MIN,
-                ptx,
+                main_thread_tx,
                 handle,
             },
         ))
@@ -281,7 +281,7 @@ impl PeerMap {
     // Send a message to the specified peer
     pub fn send_message(&self, nonce: PeerId, message: MainThreadMessage) {
         if let Some(peer) = self.map.get(&nonce) {
-            deliver(&peer.ptx, &peer.handle, message);
+            deliver(&peer.main_thread_tx, &peer.handle, message);
             return;
         }
         match &self.gossip {
@@ -291,7 +291,7 @@ impl PeerMap {
             } => {
                 if let Some(peer) = active_peer {
                     if peer.id == nonce {
-                        deliver(&peer.ptx, &peer.handle, message);
+                        deliver(&peer.main_thread_tx, &peer.handle, message);
                     }
                 }
             }
@@ -304,7 +304,7 @@ impl PeerMap {
         let active = self.map.values().filter(|peer| !peer.handle.is_finished());
         let mut sends = Vec::new();
         for peer in active {
-            sends.push(deliver(&peer.ptx, &peer.handle, message.clone()));
+            sends.push(deliver(&peer.main_thread_tx, &peer.handle, message.clone()));
         }
         sends.into_iter().any(|res| res)
     }
@@ -313,7 +313,7 @@ impl PeerMap {
     pub fn send_random(&self, message: MainThreadMessage) -> bool {
         let mut rng = StdRng::from_entropy();
         if let Some((_, peer)) = self.map.iter().choose(&mut rng) {
-            return deliver(&peer.ptx, &peer.handle, message);
+            return deliver(&peer.main_thread_tx, &peer.handle, message);
         }
         false
     }
@@ -489,7 +489,11 @@ impl PeerMap {
                 active_peer,
             } => {
                 if let Some(peer) = active_peer {
-                    deliver(&peer.ptx, &peer.handle, MainThreadMessage::Disconnect);
+                    deliver(
+                        &peer.main_thread_tx,
+                        &peer.handle,
+                        MainThreadMessage::Disconnect,
+                    );
                 }
                 self.gossip = GossipSubscriptionStatus::Unsubscribed;
             }

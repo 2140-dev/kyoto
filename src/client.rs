@@ -39,10 +39,10 @@ impl Client {
         info_rx: mpsc::Receiver<Info>,
         warn_rx: mpsc::Receiver<Warning>,
         event_rx: EventReceiver,
-        ntx: UnboundedSender<ClientMessage>,
+        client_tx: UnboundedSender<ClientMessage>,
     ) -> Self {
         Self {
-            requester: Requester::new(ntx),
+            requester: Requester::new(client_tx),
             info_rx,
             warn_rx,
             event_rx,
@@ -102,12 +102,12 @@ impl EventReceiver {
 /// Send messages to a node that is running so the node may complete a task.
 #[derive(Debug, Clone)]
 pub struct Requester {
-    ntx: UnboundedSender<ClientMessage>,
+    client_tx: UnboundedSender<ClientMessage>,
 }
 
 impl Requester {
-    fn new(ntx: UnboundedSender<ClientMessage>) -> Self {
-        Self { ntx }
+    fn new(client_tx: UnboundedSender<ClientMessage>) -> Self {
+        Self { client_tx }
     }
 
     /// Tell the node to shut down.
@@ -116,7 +116,7 @@ impl Requester {
     ///
     /// If the node has already stopped running.
     pub fn shutdown(&self) -> Result<(), ClientError> {
-        self.ntx
+        self.client_tx
             .send(ClientMessage::Shutdown)
             .map_err(|_| ClientError::Send)
     }
@@ -137,7 +137,7 @@ impl Requester {
         let (tx, rx) = tokio::sync::oneshot::channel::<Wtxid>();
         let package = package.into();
         let client_request = ClientRequest::new(package, tx);
-        self.ntx
+        self.client_tx
             .send(ClientMessage::Broadcast(client_request))
             .map_err(|_| ClientError::Send)?;
         rx.await.map_err(|_| ClientError::Recv)
@@ -155,7 +155,7 @@ impl Requester {
     pub async fn broadcast_min_feerate(&self) -> Result<FeeRate, ClientError> {
         let (tx, rx) = tokio::sync::oneshot::channel::<FeeRate>();
         let request = ClientRequest::new((), tx);
-        self.ntx
+        self.client_tx
             .send(ClientMessage::GetBroadcastMinFeeRate(request))
             .map_err(|_| ClientError::Send)?;
         rx.await.map_err(|_| ClientError::Recv)
@@ -173,7 +173,7 @@ impl Requester {
     pub async fn get_block(&self, block_hash: BlockHash) -> Result<IndexedBlock, FetchBlockError> {
         let (tx, rx) = tokio::sync::oneshot::channel::<Result<IndexedBlock, FetchBlockError>>();
         let message = ClientRequest::new((block_hash, None), tx);
-        self.ntx
+        self.client_tx
             .send(ClientMessage::GetBlock(message))
             .map_err(|_| FetchBlockError::Send)?;
         rx.await.map_err(|_| FetchBlockError::Recv)?
@@ -193,7 +193,7 @@ impl Requester {
     ) -> Result<oneshot::Receiver<Result<IndexedBlock, FetchBlockError>>, FetchBlockError> {
         let (tx, rx) = tokio::sync::oneshot::channel::<Result<IndexedBlock, FetchBlockError>>();
         let message = ClientRequest::new((block_hash, None), tx);
-        self.ntx
+        self.client_tx
             .send(ClientMessage::GetBlock(message))
             .map_err(|_| FetchBlockError::Send)?;
         Ok(rx)
@@ -218,7 +218,7 @@ impl Requester {
     ) -> Result<FeeRate, FetchBlockError> {
         let (tx, rx) = tokio::sync::oneshot::channel::<Result<IndexedBlock, FetchBlockError>>();
         let message = ClientRequest::new((block_hash, Some(BlockType::Witness)), tx);
-        self.ntx
+        self.client_tx
             .send(ClientMessage::GetBlock(message))
             .map_err(|_| FetchBlockError::Send)?;
         let indexed_block = rx.await.map_err(|_| FetchBlockError::Recv)??;
@@ -249,7 +249,7 @@ impl Requester {
     pub async fn peer_info(&self) -> Result<Vec<(AddrV2, ServiceFlags)>, ClientError> {
         let (tx, rx) = tokio::sync::oneshot::channel::<Vec<(AddrV2, ServiceFlags)>>();
         let request = ClientRequest::new((), tx);
-        self.ntx
+        self.client_tx
             .send(ClientMessage::GetPeerInfo(request))
             .map_err(|_| ClientError::Send)?;
         rx.await.map_err(|_| ClientError::Recv)
@@ -261,7 +261,7 @@ impl Requester {
     ///
     /// If the node has stopped running.
     pub fn rescan(&self) -> Result<(), ClientError> {
-        self.ntx
+        self.client_tx
             .send(ClientMessage::Rescan(None))
             .map_err(|_| ClientError::Send)
     }
@@ -272,7 +272,7 @@ impl Requester {
     ///
     /// If the node has stopped running.
     pub fn rescan_from(&self, height: u32) -> Result<(), ClientError> {
-        self.ntx
+        self.client_tx
             .send(ClientMessage::Rescan(Some(height)))
             .map_err(|_| ClientError::Send)
     }
@@ -283,7 +283,7 @@ impl Requester {
     ///
     /// If the node has stopped running.
     pub fn add_peer(&self, peer: impl Into<TrustedPeer>) -> Result<(), ClientError> {
-        self.ntx
+        self.client_tx
             .send(ClientMessage::AddPeer(peer.into()))
             .map_err(|_| ClientError::Send)
     }
@@ -296,7 +296,7 @@ impl Requester {
     pub async fn chain_tip(&self) -> Result<Checkpoint, ClientError> {
         let (tx, rx) = tokio::sync::oneshot::channel::<Checkpoint>();
         let request = ClientRequest::new((), tx);
-        self.ntx
+        self.client_tx
             .send(ClientMessage::BestBlock(request))
             .map_err(|_| ClientError::Send)?;
         rx.await.map_err(|_| ClientError::Recv)
@@ -311,7 +311,7 @@ impl Requester {
     pub async fn get_header(&self, height: u32) -> Result<Option<IndexedHeader>, ClientError> {
         let (tx, rx) = tokio::sync::oneshot::channel::<Option<IndexedHeader>>();
         let request = ClientRequest::new(height, tx);
-        self.ntx
+        self.client_tx
             .send(ClientMessage::GetHeader(request))
             .map_err(|_| ClientError::Send)?;
         rx.await.map_err(|_| ClientError::Recv)
@@ -326,7 +326,7 @@ impl Requester {
     pub async fn height_of_hash(&self, hash: BlockHash) -> Result<Option<u32>, ClientError> {
         let (tx, rx) = tokio::sync::oneshot::channel::<Option<u32>>();
         let request = ClientRequest::new(hash, tx);
-        self.ntx
+        self.client_tx
             .send(ClientMessage::HeightOfHash(request))
             .map_err(|_| ClientError::Send)?;
         rx.await.map_err(|_| ClientError::Recv)
@@ -379,7 +379,7 @@ impl Requester {
     ) -> Result<Option<mpsc::Receiver<Transaction>>, ClientError> {
         let (tx, rx) = tokio::sync::oneshot::channel::<Option<mpsc::Receiver<Transaction>>>();
         let request = ClientRequest::new(req, tx);
-        self.ntx
+        self.client_tx
             .send(ClientMessage::SubscribeGossip(request))
             .map_err(|_| ClientError::Send)?;
         rx.await.map_err(|_| ClientError::Recv)
@@ -391,13 +391,13 @@ impl Requester {
     ///
     /// If the node has stopped running.
     pub fn unsubscribe_from_gossip(&self) -> Result<(), ClientError> {
-        self.ntx
+        self.client_tx
             .send(ClientMessage::UnsubscribeGossip)
             .map_err(|_| ClientError::Send)
     }
 
     /// Check if the node is running.
     pub fn is_running(&self) -> bool {
-        self.ntx.send(ClientMessage::NoOp).is_ok()
+        self.client_tx.send(ClientMessage::NoOp).is_ok()
     }
 }

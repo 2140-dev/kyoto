@@ -46,8 +46,8 @@ const V2_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(4);
 pub(crate) struct Peer {
     nonce: PeerId,
     source: Record,
-    main_thread_sender: Sender<PeerThreadMessage>,
-    main_thread_recv: Receiver<MainThreadMessage>,
+    peer_thread_tx: Sender<PeerThreadMessage>,
+    main_thread_rx: Receiver<MainThreadMessage>,
     network: Network,
     block_type: BlockType,
     dialog: Arc<Dialog>,
@@ -66,8 +66,8 @@ impl Peer {
         network: Network,
         block_type: BlockType,
         relay_policy: RelayPolicy,
-        main_thread_sender: Sender<PeerThreadMessage>,
-        main_thread_recv: Receiver<MainThreadMessage>,
+        peer_thread_tx: Sender<PeerThreadMessage>,
+        main_thread_rx: Receiver<MainThreadMessage>,
         dialog: Arc<Dialog>,
         db: Arc<Mutex<AddressBook>>,
         timeout_config: PeerTimeoutConfig,
@@ -76,8 +76,8 @@ impl Peer {
         Self {
             nonce,
             source,
-            main_thread_sender,
-            main_thread_recv,
+            peer_thread_tx,
+            main_thread_rx,
             network,
             block_type,
             relay_policy,
@@ -198,7 +198,7 @@ impl Peer {
                     }
                 }
                 // The main thread sent us a message
-                node_message = self.main_thread_recv.recv() => {
+                node_message = self.main_thread_rx.recv() => {
                     match node_message {
                         Some(message) => {
                             match self.main_thread_request(message, &mut writer, &mut outbound_messages).await {
@@ -238,7 +238,7 @@ impl Peer {
                 if !self.message_state.receive_version() {
                     return Err(PeerError::DisconnectCommand);
                 }
-                self.main_thread_sender
+                self.peer_thread_tx
                     .send(PeerThreadMessage {
                         nonce: self.nonce,
                         message: PeerMessage::Version(version),
@@ -252,7 +252,7 @@ impl Peer {
                 Ok(())
             }
             ReaderMessage::Headers(headers) => {
-                self.main_thread_sender
+                self.peer_thread_tx
                     .send(PeerThreadMessage {
                         nonce: self.nonce,
                         message: PeerMessage::Headers(headers),
@@ -261,7 +261,7 @@ impl Peer {
                 Ok(())
             }
             ReaderMessage::FilterHeaders(cf_headers) => {
-                self.main_thread_sender
+                self.peer_thread_tx
                     .send(PeerThreadMessage {
                         nonce: self.nonce,
                         message: PeerMessage::FilterHeaders(cf_headers),
@@ -273,7 +273,7 @@ impl Peer {
                 self.message_state
                     .filter_rate
                     .filter_received(filter.block_hash);
-                self.main_thread_sender
+                self.peer_thread_tx
                     .send(PeerThreadMessage {
                         nonce: self.nonce,
                         message: PeerMessage::Filter(filter),
@@ -282,7 +282,7 @@ impl Peer {
                 Ok(())
             }
             ReaderMessage::Block(block) => {
-                self.main_thread_sender
+                self.peer_thread_tx
                     .send(PeerThreadMessage {
                         nonce: self.nonce,
                         message: PeerMessage::Block(block),
@@ -304,7 +304,7 @@ impl Peer {
                     if blocks.is_empty() {
                         return Ok(());
                     }
-                    self.main_thread_sender
+                    self.peer_thread_tx
                         .send(PeerThreadMessage {
                             nonce: self.nonce,
                             message: PeerMessage::NewBlocks(blocks),
@@ -400,7 +400,7 @@ impl Peer {
                 }
             }
             ReaderMessage::FeeFilter(fee) => {
-                self.main_thread_sender
+                self.peer_thread_tx
                     .send(PeerThreadMessage {
                         nonce: self.nonce,
                         message: PeerMessage::FeeFilter(fee),
@@ -557,8 +557,8 @@ mod tests {
     };
 
     fn transaction_peer(id: u32, tx_queue: Arc<Mutex<BroadcastQueue>>) -> Peer {
-        let (to_node, _node_rx) = mpsc::channel(8);
-        let (_to_peer, from_node) = mpsc::channel(8);
+        let (peer_thread_tx, _peer_thread_rx) = mpsc::channel(8);
+        let (_main_thread_tx, main_thread_rx) = mpsc::channel(8);
         let (info_tx, _info_rx) = mpsc::channel(8);
         let (warn_tx, _warn_rx) = mpsc::channel(8);
         let (event_tx, _event_rx) = mpsc::unbounded_channel();
@@ -569,8 +569,8 @@ mod tests {
             Network::Regtest,
             BlockType::Witness,
             RelayPolicy::BlocksOnly,
-            to_node,
-            from_node,
+            peer_thread_tx,
+            main_thread_rx,
             Arc::new(Dialog::new(info_tx, warn_tx, event_tx, usize::MAX)),
             Arc::new(Mutex::new(AddressBook::new())),
             PeerTimeoutConfig::default(),
@@ -680,8 +680,8 @@ mod tests {
             1,
             FilterType::Basic,
         );
-        let (to_node, mut node_rx) = mpsc::channel(32);
-        let (_to_peer, from_node) = mpsc::channel(32);
+        let (peer_thread_tx, mut peer_thread_rx) = mpsc::channel(32);
+        let (_main_thread_tx, main_thread_rx) = mpsc::channel(32);
         let address = AddrV2::Ipv4(std::net::Ipv4Addr::LOCALHOST);
         let services = ServiceFlags::NETWORK | ServiceFlags::COMPACT_FILTERS;
         let mut peer = Peer::new(
@@ -690,8 +690,8 @@ mod tests {
             network,
             BlockType::Legacy,
             RelayPolicy::BlocksOnly,
-            to_node,
-            from_node,
+            peer_thread_tx,
+            main_thread_rx,
             dialog,
             Arc::new(Mutex::new(AddressBook::new())),
             PeerTimeoutConfig::default(),
@@ -744,7 +744,7 @@ mod tests {
             )
             .await
             .unwrap();
-            let forwarded = node_rx.recv().await.unwrap();
+            let forwarded = peer_thread_rx.recv().await.unwrap();
             let PeerMessage::FilterHeaders(payload) = forwarded.message else {
                 panic!("expected filter headers");
             };
@@ -763,7 +763,7 @@ mod tests {
         )
         .await
         .unwrap();
-        let forwarded = node_rx.try_recv().unwrap();
+        let forwarded = peer_thread_rx.try_recv().unwrap();
         let PeerMessage::FilterHeaders(mut payload) = forwarded.message else {
             panic!("expected filter headers");
         };
