@@ -333,14 +333,14 @@ impl VerackState {
 #[derive(Debug, Clone, Copy)]
 enum PingState {
     WaitingFor { nonce: u64 },
-    LastMessageReceied { then: Instant },
+    LastMessageReceived { then: Instant },
 }
 
 impl PingState {
     fn send_ping(&mut self) -> Option<u64> {
         match self {
             Self::WaitingFor { nonce: _ } => None,
-            Self::LastMessageReceied { then } => {
+            Self::LastMessageReceived { then } => {
                 if then.elapsed() > SEND_PING {
                     let nonce = rand::random();
                     *self = Self::WaitingFor { nonce };
@@ -356,7 +356,7 @@ impl PingState {
         match self {
             Self::WaitingFor { nonce } => {
                 if pong.eq(&*nonce) {
-                    *self = Self::LastMessageReceied {
+                    *self = Self::LastMessageReceived {
                         then: Instant::now(),
                     };
                     true
@@ -364,15 +364,15 @@ impl PingState {
                     false
                 }
             }
-            Self::LastMessageReceied { then: _ } => false,
+            Self::LastMessageReceived { then: _ } => false,
         }
     }
 
     fn update_last_message(&mut self) {
         match self {
             Self::WaitingFor { nonce: _ } => (),
-            Self::LastMessageReceied { then: _ } => {
-                *self = Self::LastMessageReceied {
+            Self::LastMessageReceived { then: _ } => {
+                *self = Self::LastMessageReceived {
                     then: Instant::now(),
                 }
             }
@@ -382,7 +382,7 @@ impl PingState {
 
 impl Default for PingState {
     fn default() -> Self {
-        Self::LastMessageReceied {
+        Self::LastMessageReceived {
             then: Instant::now(),
         }
     }
@@ -713,12 +713,12 @@ mod tests {
     #[test]
     fn test_verack_state() {
         let timeout = Duration::from_secs(1);
-        let mut messsage_state = MessageState::new(timeout);
-        messsage_state.version_handshake.start();
-        messsage_state.verack.got_ack();
-        assert!(!messsage_state.verack.both_acks());
-        messsage_state.verack.sent_ack();
-        assert!(messsage_state.verack.both_acks());
+        let mut message_state = MessageState::new(timeout);
+        message_state.version_handshake.start();
+        message_state.verack.got_ack();
+        assert!(!message_state.verack.both_acks());
+        message_state.verack.sent_ack();
+        assert!(message_state.verack.both_acks());
     }
 
     #[tokio::test(start_paused = true)]

@@ -344,7 +344,7 @@ impl Requester {
     ///
     /// # Properties
     ///
-    /// - No loss of privacy: all transactions are annouced by `inv` messages, so the node will
+    /// - No loss of privacy: all transactions are announced by `inv` messages, so the node will
     ///   receive all transaction gossip and does not need to request special data that would
     ///   otherwise reveal information.
     /// - Unreliable: remote nodes are not obligated to forward unconfirmed transactions.
@@ -367,7 +367,7 @@ impl Requester {
     ///
     /// On first subscription, this function an [`mpsc::Receiver`] that will forward any transaction
     /// matching the scripts and outpoints provided. Note, duplicate transactions may be sent. On
-    /// subsequent subscriptions, this method returns `None`, as there is an exisiting
+    /// subsequent subscriptions, this method returns `None`, as there is an existing
     /// [`mpsc::Receiver`].
     ///
     /// # Errors

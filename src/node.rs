@@ -250,8 +250,8 @@ impl Node {
                                 };
                                 if let Some(err) = rejection {
                                     let (_, oneshot) = request.into_values();
-                                    let err_reponse = oneshot.send(Err(err));
-                                    if err_reponse.is_err() {
+                                    let err_response = oneshot.send(Err(err));
+                                    if err_response.is_err() {
                                         self.dialog.send_warning(Warning::ChannelDropped);
                                     }
                                 } else {
