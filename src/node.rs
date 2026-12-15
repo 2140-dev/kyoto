@@ -486,12 +486,13 @@ impl Node {
             self.peer_map.ban(nonce).await;
             return Ok(MainThreadMessage::Disconnect);
         }
+        let services = version_message.services;
+        let archival = services.has(ServiceFlags::NETWORK);
+        let pruned = services.has(ServiceFlags::NETWORK_LIMITED);
         match self.state {
             NodeState::Behind => (),
             _ => {
-                if !version_message.services.has(ServiceFlags::COMPACT_FILTERS)
-                    || !version_message.services.has(ServiceFlags::NETWORK)
-                {
+                if !services.has(ServiceFlags::COMPACT_FILTERS) || (!archival && !pruned) {
                     self.dialog.send_warning(Warning::ConnectionFailed(
                         ConnectionFailure::NoCompactFilters,
                     ));
