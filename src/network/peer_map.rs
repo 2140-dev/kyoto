@@ -318,6 +318,29 @@ impl PeerMap {
         false
     }
 
+    // Send to a random peer serving the full chain, or to any peer if none does.
+    pub fn send_random_archival(&self, message: MainThreadMessage) -> bool {
+        let mut rng = StdRng::from_entropy();
+        let archival = self
+            .map
+            .values()
+            .filter(|peer| peer.record.service_flags().has(ServiceFlags::NETWORK))
+            .choose(&mut rng);
+        match archival {
+            Some(peer) => deliver(&peer.main_thread_tx, &peer.handle, message),
+            None => {
+                crate::debug!("No non-pruned peer connected, sending message to a random peer");
+                self.send_random(message)
+            }
+        }
+    }
+
+    pub fn has_archival_peer(&self) -> bool {
+        self.map.values().any(|peer| {
+            !peer.handle.is_finished() && peer.record.service_flags().has(ServiceFlags::NETWORK)
+        })
+    }
+
     // Pull a peer from the configuration if we have one. If not, select a random peer from the database,
     // as long as it is not from the same netgroup. If there are no peers in the database, try DNS.
     // When `whitelist_only` is set, only whitelist peers are used.

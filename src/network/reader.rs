@@ -117,7 +117,8 @@ impl<R: AsyncRead + Send + Sync + Unpin> Reader<R> {
                     .into_iter()
                     .filter(|f| {
                         f.services.has(ServiceFlags::COMPACT_FILTERS)
-                            && f.services.has(ServiceFlags::NETWORK)
+                            && (f.services.has(ServiceFlags::NETWORK)
+                                || f.services.has(ServiceFlags::NETWORK_LIMITED))
                     })
                     .collect::<Vec<AddrV2Message>>();
                 if addresses.is_empty() {
