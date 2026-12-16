@@ -516,6 +516,11 @@ impl Node {
                     self.peer_map.ban(nonce).await;
                     return Ok(MainThreadMessage::Disconnect);
                 }
+                // allow pruned nodes only if we have at least one full node
+                if !archival && !self.peer_map.has_archival_peer() {
+                    self.peer_map.ban(nonce).await;
+                    return Ok(MainThreadMessage::Disconnect);
+                }
             }
         }
         self.peer_map.tried(nonce).await;

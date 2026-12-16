@@ -335,6 +335,12 @@ impl PeerMap {
         }
     }
 
+    pub fn has_archival_peer(&self) -> bool {
+        self.map.values().any(|peer| {
+            !peer.handle.is_finished() && peer.record.service_flags().has(ServiceFlags::NETWORK)
+        })
+    }
+
     // Pull a peer from the configuration if we have one. If not, select a random peer from the database,
     // as long as it is not from the same netgroup. If there are no peers in the database, try DNS.
     // When `whitelist_only` is set, only whitelist peers are used.
