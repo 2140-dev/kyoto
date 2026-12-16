@@ -44,6 +44,8 @@ use super::{
 };
 
 pub(crate) const WTXID_VERSION: u32 = 70016;
+// BIP159: peers signaling `NODE_NETWORK_LIMITED` serve at least the last 288 blocks.
+const NETWORK_LIMITED_MIN_BLOCKS: u32 = 288;
 const LOOP_TIMEOUT: Duration = Duration::from_millis(10);
 
 type PeerRequirement = usize;
@@ -363,10 +365,25 @@ impl Node {
         Ok(())
     }
 
-    // If there are blocks in the queue, we should request them of a random peer
     fn get_blocks(&mut self) {
-        if let Some(block_request) = self.pop_block_queue() {
-            crate::debug!("Sending block request to random peer");
+        if !matches!(
+            self.state,
+            NodeState::FilterHeadersSynced | NodeState::FiltersSynced
+        ) {
+            return;
+        }
+        let Some((hash, block_type)) = self.block_queue.pop() else {
+            return;
+        };
+        let header_chain = &self.chain.header_chain;
+        let beyond_pruned_window = header_chain.height_of_hash(hash).is_none_or(|height| {
+            header_chain.height().saturating_sub(height) >= NETWORK_LIMITED_MIN_BLOCKS - 2
+        });
+        let block_request = MainThreadMessage::GetBlock(hash, block_type);
+        crate::debug!("Sending block request to random peer");
+        if beyond_pruned_window {
+            self.peer_map.send_random_archival(block_request);
+        } else {
             self.peer_map.send_random(block_request);
         }
     }
@@ -675,19 +692,6 @@ impl Node {
                     peer_id
                 ));
             }
-        }
-        None
-    }
-
-    // The block queue holds all the block hashes we may be interested in
-    fn pop_block_queue(&mut self) -> Option<MainThreadMessage> {
-        if matches!(
-            self.state,
-            NodeState::FilterHeadersSynced | NodeState::FiltersSynced
-        ) {
-            let next_block = self.block_queue.pop();
-            return next_block
-                .map(|(hash, block_type)| MainThreadMessage::GetBlock(hash, block_type));
         }
         None
     }
