@@ -405,9 +405,11 @@ impl FilterRate {
 
     fn filter_received(&mut self, block_hash: BlockHash) {
         if let Some((hash, _)) = self.waiting_for {
-            if hash.eq(&block_hash) {
-                self.waiting_for = None;
-            }
+            self.waiting_for = if hash.eq(&block_hash) {
+                None
+            } else {
+                Some((hash, Instant::now()))
+            };
         }
     }
 
@@ -786,5 +788,21 @@ mod tests {
         assert!(!filter_rate.slow_peer());
         tokio::time::sleep(Duration::from_secs(21)).await;
         assert!(filter_rate.slow_peer());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn test_filter_rate_resets_on_progress() {
+        let mut filter_rate = FilterRate::default();
+        let stop_hash = BlockHash::from_byte_array([1; 32]);
+        let intermediate = BlockHash::from_byte_array([2; 32]);
+        filter_rate.batch_requested(stop_hash);
+        tokio::time::sleep(Duration::from_secs(15)).await;
+        filter_rate.filter_received(intermediate);
+        tokio::time::sleep(Duration::from_secs(15)).await;
+        assert!(!filter_rate.slow_peer());
+        tokio::time::sleep(Duration::from_secs(6)).await;
+        assert!(filter_rate.slow_peer());
+        filter_rate.filter_received(stop_hash);
+        assert!(!filter_rate.slow_peer());
     }
 }
