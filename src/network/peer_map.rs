@@ -60,6 +60,7 @@ type Whitelist = Vec<TrustedPeer>;
 #[derive(Debug)]
 pub(crate) struct ManagedPeer {
     record: Record,
+    handshake_services: Option<ServiceFlags>,
     broadcast_min: FeeRate,
     main_thread_tx: Sender<MainThreadMessage>,
     handle: JoinHandle<Result<(), PeerError>>,
@@ -241,6 +242,7 @@ impl PeerMap {
             self.current_id,
             ManagedPeer {
                 record: loaded_peer,
+                handshake_services: None,
                 broadcast_min: FeeRate::BROADCAST_MIN,
                 main_thread_tx,
                 handle,
@@ -255,11 +257,30 @@ impl PeerMap {
         }
     }
 
-    // Set the services of a peer
+    // Set the services of a peer received during its version handshake
     pub fn set_services(&mut self, nonce: PeerId, flags: ServiceFlags) {
         if let Some(peer) = self.map.get_mut(&nonce) {
+            peer.handshake_services = Some(flags);
             peer.record.update_service_flags(flags);
         }
+    }
+
+    // Returns connected peers that completed their version handshake without both
+    // `NETWORK` and `COMPACT_FILTERS`. Peers whose handshake is still in flight
+    // (`handshake_services` is `None`) are skipped so they are not falsely dropped.
+    pub fn non_cbf_peers(&self) -> Vec<PeerId> {
+        self.map
+            .iter()
+            .filter_map(|(id, peer)| match peer.handshake_services {
+                Some(flags)
+                    if !flags.has(ServiceFlags::COMPACT_FILTERS)
+                        || !flags.has(ServiceFlags::NETWORK) =>
+                {
+                    Some(*id)
+                }
+                _ => None,
+            })
+            .collect()
     }
 
     // The minimum fee rate to successfully broadcast a transaction to all peers
@@ -512,5 +533,67 @@ impl PeerMap {
                 .is_none_or(|peer| peer.handle.is_finished()),
             GossipSubscriptionStatus::Unsubscribed => false,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::Ipv4Addr;
+
+    fn test_peer(handshake_services: Option<ServiceFlags>) -> ManagedPeer {
+        let (tx, _rx) = mpsc::channel(1);
+        let handle = tokio::spawn(async { Ok(()) });
+        ManagedPeer {
+            record: Record::new_configured(
+                AddrV2::Ipv4(Ipv4Addr::LOCALHOST),
+                18444,
+                ServiceFlags::NONE,
+            ),
+            handshake_services,
+            broadcast_min: FeeRate::BROADCAST_MIN,
+            main_thread_tx: tx,
+            handle,
+        }
+    }
+
+    #[tokio::test]
+    async fn non_cbf_peers_skips_incomplete_handshakes_and_filters_missing_flags() {
+        let (peer_thread_tx, _peer_thread_rx) = mpsc::channel(1);
+        let (info_tx, _info_rx) = mpsc::channel(1);
+        let (warn_tx, _warn_rx) = mpsc::channel(1);
+        let (event_tx, _event_rx) = mpsc::unbounded_channel();
+        let dialog = Arc::new(Dialog::new(info_tx, warn_tx, event_tx, 16));
+        let mut peer_map = PeerMap::new(
+            peer_thread_tx,
+            Network::Regtest,
+            BlockType::Witness,
+            vec![],
+            false,
+            dialog,
+            ConnectionType::ClearNet,
+            PeerTimeoutConfig::default(),
+        );
+
+        let pending = PeerId(1);
+        let network_only = PeerId(2);
+        let cbf_only = PeerId(3);
+        let full_cbf = PeerId(4);
+
+        peer_map.map.insert(pending, test_peer(None));
+        peer_map
+            .map
+            .insert(network_only, test_peer(Some(ServiceFlags::NETWORK)));
+        peer_map
+            .map
+            .insert(cbf_only, test_peer(Some(ServiceFlags::COMPACT_FILTERS)));
+        peer_map.map.insert(
+            full_cbf,
+            test_peer(Some(ServiceFlags::NETWORK | ServiceFlags::COMPACT_FILTERS)),
+        );
+
+        let mut non_cbf = peer_map.non_cbf_peers();
+        non_cbf.sort_by_key(|id| id.0);
+        assert_eq!(non_cbf, vec![network_only, cbf_only]);
     }
 }
