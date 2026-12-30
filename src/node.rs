@@ -388,6 +388,27 @@ impl Node {
         }
     }
 
+    // Pruned peers only serve recent blocks, so accept them only if we do not need older ones.
+    fn allow_pruned_peers(&self) -> bool {
+        // In `Behind` our current tip is not a valid reference point.
+        if self.state == NodeState::Behind {
+            return false;
+        }
+        let header_chain = &self.chain.header_chain;
+        let is_recent =
+            |height| header_chain.height().saturating_sub(height) < NETWORK_LIMITED_MIN_BLOCKS - 2;
+        let last_checked_filter = header_chain
+            .highest_block_node_where(|node| node.filter_checked)
+            .map_or(header_chain.lowest_stored_block_height(), |node| {
+                node.height
+            });
+        is_recent(last_checked_filter)
+            && self
+                .block_queue
+                .pending()
+                .all(|hash| header_chain.height_of_hash(hash).is_some_and(is_recent))
+    }
+
     // Broadcast transactions according to the configured policy
     async fn broadcast_transaction(&self, broadcast: ClientRequest<Package, Wtxid>) {
         let mut queue = self.peer_map.tx_queue.lock().await;
@@ -503,15 +524,22 @@ impl Node {
             self.peer_map.ban(nonce).await;
             return Ok(MainThreadMessage::Disconnect);
         }
+        let services = version_message.services;
+        let serves_all_blocks = services.has(ServiceFlags::NETWORK);
+        let serves_recent_blocks = services.has(ServiceFlags::NETWORK_LIMITED);
         match self.state {
             NodeState::Behind => (),
             _ => {
-                if !version_message.services.has(ServiceFlags::COMPACT_FILTERS)
-                    || !version_message.services.has(ServiceFlags::NETWORK)
+                if !services.has(ServiceFlags::COMPACT_FILTERS)
+                    || (!serves_all_blocks && !serves_recent_blocks)
                 {
                     self.dialog.send_warning(Warning::ConnectionFailed(
                         ConnectionFailure::NoCompactFilters,
                     ));
+                    self.peer_map.ban(nonce).await;
+                    return Ok(MainThreadMessage::Disconnect);
+                }
+                if !serves_all_blocks && !self.allow_pruned_peers() {
                     self.peer_map.ban(nonce).await;
                     return Ok(MainThreadMessage::Disconnect);
                 }
