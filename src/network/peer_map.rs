@@ -60,7 +60,8 @@ type Whitelist = Vec<TrustedPeer>;
 #[derive(Debug)]
 pub(crate) struct ManagedPeer {
     record: Record,
-    handshake_services: Option<ServiceFlags>,
+    // The record may already have flags from discovery or an earlier connection.
+    received_version: bool,
     broadcast_min: FeeRate,
     main_thread_tx: Sender<MainThreadMessage>,
     handle: JoinHandle<Result<(), PeerError>>,
@@ -242,7 +243,7 @@ impl PeerMap {
             self.current_id,
             ManagedPeer {
                 record: loaded_peer,
-                handshake_services: None,
+                received_version: false,
                 broadcast_min: FeeRate::BROADCAST_MIN,
                 main_thread_tx,
                 handle,
@@ -260,26 +261,23 @@ impl PeerMap {
     // Set the services of a peer received during its version handshake
     pub fn set_services(&mut self, nonce: PeerId, flags: ServiceFlags) {
         if let Some(peer) = self.map.get_mut(&nonce) {
-            peer.handshake_services = Some(flags);
+            peer.received_version = true;
             peer.record.update_service_flags(flags);
         }
     }
 
-    // Returns connected peers that completed their version handshake without both
-    // `NETWORK` and `COMPACT_FILTERS`. Peers whose handshake is still in flight
-    // (`handshake_services` is `None`) are skipped so they are not falsely dropped.
+    // Only trust services from this connection. Pruned peers can serve filters.
     pub fn non_cbf_peers(&self) -> Vec<PeerId> {
         self.map
             .iter()
-            .filter_map(|(id, peer)| match peer.handshake_services {
-                Some(flags)
-                    if !flags.has(ServiceFlags::COMPACT_FILTERS)
-                        || !flags.has(ServiceFlags::NETWORK) =>
-                {
-                    Some(*id)
-                }
-                _ => None,
+            .filter(|(_, peer)| {
+                peer.received_version
+                    && !peer
+                        .record
+                        .service_flags()
+                        .has(ServiceFlags::COMPACT_FILTERS)
             })
+            .map(|(id, _)| *id)
             .collect()
     }
 
@@ -541,7 +539,7 @@ mod tests {
     use super::*;
     use std::net::Ipv4Addr;
 
-    fn test_peer(handshake_services: Option<ServiceFlags>) -> ManagedPeer {
+    fn test_peer() -> ManagedPeer {
         let (tx, _rx) = mpsc::channel(1);
         let handle = tokio::spawn(async { Ok(()) });
         ManagedPeer {
@@ -550,7 +548,7 @@ mod tests {
                 18444,
                 ServiceFlags::NONE,
             ),
-            handshake_services,
+            received_version: false,
             broadcast_min: FeeRate::BROADCAST_MIN,
             main_thread_tx: tx,
             handle,
@@ -558,7 +556,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn non_cbf_peers_skips_incomplete_handshakes_and_filters_missing_flags() {
+    async fn non_cbf_peers_uses_only_current_version_and_keeps_pruned_filter_peers() {
         let (peer_thread_tx, _peer_thread_rx) = mpsc::channel(1);
         let (info_tx, _info_rx) = mpsc::channel(1);
         let (warn_tx, _warn_rx) = mpsc::channel(1);
@@ -577,23 +575,25 @@ mod tests {
 
         let pending = PeerId(1);
         let network_only = PeerId(2);
-        let cbf_only = PeerId(3);
+        let pruned = PeerId(3);
         let full_cbf = PeerId(4);
-
-        peer_map.map.insert(pending, test_peer(None));
-        peer_map
-            .map
-            .insert(network_only, test_peer(Some(ServiceFlags::NETWORK)));
-        peer_map
-            .map
-            .insert(cbf_only, test_peer(Some(ServiceFlags::COMPACT_FILTERS)));
-        peer_map.map.insert(
-            full_cbf,
-            test_peer(Some(ServiceFlags::NETWORK | ServiceFlags::COMPACT_FILTERS)),
+        let no_services = PeerId(5);
+        for id in [pending, network_only, pruned, full_cbf, no_services] {
+            peer_map.map.insert(id, test_peer());
+        }
+        peer_map.set_services(network_only, ServiceFlags::NETWORK);
+        peer_map.set_services(
+            pruned,
+            ServiceFlags::NETWORK_LIMITED | ServiceFlags::COMPACT_FILTERS,
         );
+        peer_map.set_services(
+            full_cbf,
+            ServiceFlags::NETWORK | ServiceFlags::COMPACT_FILTERS,
+        );
+        peer_map.set_services(no_services, ServiceFlags::NONE);
 
         let mut non_cbf = peer_map.non_cbf_peers();
         non_cbf.sort_by_key(|id| id.0);
-        assert_eq!(non_cbf, vec![network_only, cbf_only]);
+        assert_eq!(non_cbf, vec![network_only, no_services]);
     }
 }
