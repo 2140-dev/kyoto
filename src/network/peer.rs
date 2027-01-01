@@ -260,15 +260,18 @@ impl Peer {
                     .await?;
                 Ok(())
             }
-            ReaderMessage::FilterHeaders(cf_headers) => {
-                self.peer_thread_tx
-                    .send(PeerThreadMessage {
-                        nonce: self.nonce,
-                        message: PeerMessage::FilterHeaders(cf_headers),
-                    })
-                    .await?;
-                Ok(())
-            }
+            ReaderMessage::FilterHeaders(cf_headers) => match self.relay_policy {
+                RelayPolicy::BlocksOnly => {
+                    self.peer_thread_tx
+                        .send(PeerThreadMessage {
+                            nonce: self.nonce,
+                            message: PeerMessage::FilterHeaders(cf_headers),
+                        })
+                        .await?;
+                    Ok(())
+                }
+                RelayPolicy::Transactions(_) => Ok(()),
+            },
             ReaderMessage::Filter(filter) => {
                 self.message_state
                     .filter_rate
