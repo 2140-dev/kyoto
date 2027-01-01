@@ -398,6 +398,7 @@ impl Chain {
 
     // Clear the filter header cache to rescan the filters for new scripts.
     pub(crate) fn clear_filters(&mut self) {
+        self.request_state.last_filter_request = None;
         self.header_chain.reset_filter_state();
     }
 }
