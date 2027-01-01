@@ -5,6 +5,23 @@ Notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.10.1
+
+## Added
+
+- `GossipMonitorRequest::forward_all` to forward all transactions received by gossip
+
+## Changed
+
+- Minimum clamp for `Builder::maximum_event_queue_size` lowered to 25 MiB, default remains 128 MiB
+- Updated the achow101 DNS seed
+
+## Fixed
+
+- Clear pending filter requests on rescan (Loupe report)
+- Ignore CF header commitments from transaction relay peers (Loupe report)
+- Select address buckets based on netgroup (Loupe report)
+
 ## 0.10.0
 
 ## Added
