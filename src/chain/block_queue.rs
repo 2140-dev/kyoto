@@ -57,6 +57,14 @@ impl BlockQueue {
         }
     }
 
+    // Blocks requested but not yet answered combined with blocks waiting to be requested.
+    pub(crate) fn pending(&self) -> impl Iterator<Item = BlockHash> + '_ {
+        self.want
+            .iter()
+            .chain(&self.queue)
+            .map(|request| request.hash)
+    }
+
     pub(crate) fn process_block(&mut self, block: &BlockHash) -> ProcessBlockResponse {
         if let Some(request) = self.want.take() {
             if request.hash.eq(block) {

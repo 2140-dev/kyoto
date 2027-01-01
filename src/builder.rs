@@ -51,6 +51,7 @@ impl Builder {
     /// Only connect to peers in the whitelist. When enabled, the node will not discover
     /// new peers via DNS seeding or addr gossip. If all whitelist peers disconnect,
     /// the node will exit with [`NodeError::NoReachablePeers`](crate::error::NodeError::NoReachablePeers).
+    /// If all whitelist peers are pruned, an old block request makes kyoto exit.
     pub fn whitelist_only(mut self) -> Self {
         self.config.whitelist_only = true;
         self

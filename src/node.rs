@@ -44,6 +44,8 @@ use super::{
 };
 
 pub(crate) const WTXID_VERSION: u32 = 70016;
+// BIP159: peers signaling `NODE_NETWORK_LIMITED` serve at least the last 288 blocks.
+const NETWORK_LIMITED_MIN_BLOCKS: u32 = 288;
 const LOOP_TIMEOUT: Duration = Duration::from_millis(10);
 
 type PeerRequirement = usize;
@@ -363,12 +365,48 @@ impl Node {
         Ok(())
     }
 
-    // If there are blocks in the queue, we should request them of a random peer
     fn get_blocks(&mut self) {
-        if let Some(block_request) = self.pop_block_queue() {
-            crate::debug!("Sending block request to random peer");
+        if !matches!(
+            self.state,
+            NodeState::FilterHeadersSynced | NodeState::FiltersSynced
+        ) {
+            return;
+        }
+        let Some((hash, block_type)) = self.block_queue.pop() else {
+            return;
+        };
+        let header_chain = &self.chain.header_chain;
+        let beyond_pruned_window = header_chain.height_of_hash(hash).is_none_or(|height| {
+            header_chain.height().saturating_sub(height) >= NETWORK_LIMITED_MIN_BLOCKS - 2
+        });
+        let block_request = MainThreadMessage::GetBlock(hash, block_type);
+        crate::debug!("Sending block request to random peer");
+        if beyond_pruned_window {
+            self.peer_map.send_random_archival(block_request);
+        } else {
             self.peer_map.send_random(block_request);
         }
+    }
+
+    // Pruned peers only serve recent blocks, so accept them only if we do not need older ones.
+    fn allow_pruned_peers(&self) -> bool {
+        // In `Behind` our current tip is not a valid reference point.
+        if self.state == NodeState::Behind {
+            return false;
+        }
+        let header_chain = &self.chain.header_chain;
+        let is_recent =
+            |height| header_chain.height().saturating_sub(height) < NETWORK_LIMITED_MIN_BLOCKS - 2;
+        let last_checked_filter = header_chain
+            .highest_block_node_where(|node| node.filter_checked)
+            .map_or(header_chain.lowest_stored_block_height(), |node| {
+                node.height
+            });
+        is_recent(last_checked_filter)
+            && self
+                .block_queue
+                .pending()
+                .all(|hash| header_chain.height_of_hash(hash).is_some_and(is_recent))
     }
 
     // Broadcast transactions according to the configured policy
@@ -486,15 +524,22 @@ impl Node {
             self.peer_map.ban(nonce).await;
             return Ok(MainThreadMessage::Disconnect);
         }
+        let services = version_message.services;
+        let serves_all_blocks = services.has(ServiceFlags::NETWORK);
+        let serves_recent_blocks = services.has(ServiceFlags::NETWORK_LIMITED);
         match self.state {
             NodeState::Behind => (),
             _ => {
-                if !version_message.services.has(ServiceFlags::COMPACT_FILTERS)
-                    || !version_message.services.has(ServiceFlags::NETWORK)
+                if !services.has(ServiceFlags::COMPACT_FILTERS)
+                    || (!serves_all_blocks && !serves_recent_blocks)
                 {
                     self.dialog.send_warning(Warning::ConnectionFailed(
                         ConnectionFailure::NoCompactFilters,
                     ));
+                    self.peer_map.ban(nonce).await;
+                    return Ok(MainThreadMessage::Disconnect);
+                }
+                if !serves_all_blocks && !self.allow_pruned_peers() {
                     self.peer_map.ban(nonce).await;
                     return Ok(MainThreadMessage::Disconnect);
                 }
@@ -674,19 +719,6 @@ impl Node {
                     peer_id
                 ));
             }
-        }
-        None
-    }
-
-    // The block queue holds all the block hashes we may be interested in
-    fn pop_block_queue(&mut self) -> Option<MainThreadMessage> {
-        if matches!(
-            self.state,
-            NodeState::FilterHeadersSynced | NodeState::FiltersSynced
-        ) {
-            let next_block = self.block_queue.pop();
-            return next_block
-                .map(|(hash, block_type)| MainThreadMessage::GetBlock(hash, block_type));
         }
         None
     }
