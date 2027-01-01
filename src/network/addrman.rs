@@ -137,7 +137,11 @@ impl<const B: usize, const S: usize, const W: usize> Table<B, S, W> {
     fn derive_bucket(&self, record: &Record) -> usize {
         let salt = self.keys.hash_one(record.source) as usize % W;
         let range = (salt * Self::RUN) % B;
-        let index = u32::from_le_bytes(record.destination_id(&self.keys).0) as usize % W;
+        let index = match &record.addr {
+            AddrV2::Ipv4(ip) => self.keys.hash_one(IpAddr::V4(*ip).source_id()) as usize,
+            AddrV2::Ipv6(ip) => self.keys.hash_one(IpAddr::V6(*ip).source_id()) as usize,
+            _ => u32::from_le_bytes(record.destination_id(&self.keys).0) as usize,
+        } % W;
         (range + index) % B
     }
 
