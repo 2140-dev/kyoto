@@ -552,6 +552,17 @@ impl Node {
                         self.state = NodeState::HeadersSynced;
                         self.peer_map
                             .send_message(peer_id, MainThreadMessage::SendHeaders);
+                        let non_cbf_peers = self.peer_map.non_cbf_peers();
+                        if !non_cbf_peers.is_empty() {
+                            self.dialog.send_warning(Warning::ConnectionFailed(
+                                ConnectionFailure::NoCompactFilters,
+                            ));
+                        }
+                        for non_cbf_id in non_cbf_peers {
+                            self.peer_map.ban(non_cbf_id).await;
+                            self.peer_map
+                                .send_message(non_cbf_id, MainThreadMessage::Disconnect);
+                        }
                     }
                 }
                 HeaderSyncEffect::Reorg(reorgs) => {
